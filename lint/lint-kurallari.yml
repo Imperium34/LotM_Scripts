@@ -226,6 +226,13 @@ donem_uyumu:
     - kafaya dik
     - olay yeri
     - son kullanma tarihi
+    # 30 Kas: Side_Character_Maps.md Varsayılan sicil yan karakter dolgu sözleri;
+    # Klein'ın sözleri, Roselle günlükleri ve anlam vurgulu kullanımlar §0.3'te bırakılır.
+    - gerçekten
+    - lazım
+    - gerek yok
+    - çok güzel
+    - harika
   istisna: filanca falanca bayağı
   # çağdaş varsayılan: dönem karşılığı
   ozdes:

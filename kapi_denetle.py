@@ -497,6 +497,9 @@ def main():
         bolumler = lotm.bolumler_en(a.kaynak)
     except (FileNotFoundError, OSError) as e:
         sys.exit(f"HATA: {e}")
+    if not any(bolum.metin.partition("\n")[2].strip() for bolum in bolumler):
+        print("HATA: İngilizce kaynakta metni olan bölüm bulunamadı.", file=sys.stderr)
+        return 2
     print(f"{len(bolumler)} bolum bulundu.\n", file=sys.stderr)
 
     sonuc = tara(terimler, bolumler)
@@ -510,4 +513,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -25,6 +25,7 @@ Kullanim:
     sozluk_ara.py --eksik <sorgu>    # yalnizca Cincesi girilmemisler
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -49,32 +50,28 @@ def yaz(t, notlar=False):
     print(satir)
     if t.eski_karsiliklar:
         print(f"    eski karsiliklar: {', '.join(t.eski_karsiliklar)}")
-    if t.bolum_siniri:
+    if t.bolum_siniri is not None:
         print(f"    bolum siniri: {t.bolum_siniri}")
     if notlar and t.cevirmen_notu:
         print(f"    not: {t.cevirmen_notu}")
 
 
-def main():
-    args = sys.argv[1:]
-    notlar = "--notes" in args
-    eksik = "--eksik" in args
-    for bayrak in ("--notes", "--eksik"):
-        while bayrak in args:
-            args.remove(bayrak)
-
-    if not args:
-        print("kullanim: sozluk_ara.py [--notes] [--eksik] <sorgu>",
-              file=sys.stderr)
-        sys.exit(1)
-
-    sorgu = " ".join(args)
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Sözlükte Türkçe, İngilizce veya Çince terim ara.",
+                                 allow_abbrev=False)
+    ap.add_argument("--notes", action="store_true", help="çevirmen notlarını da göster")
+    ap.add_argument("--eksik", action="store_true", help="Çincesi eksik maddeleri göster")
+    ap.add_argument("sorgu", nargs="+")
+    a = ap.parse_intermixed_args(argv)
+    sorgu = " ".join(a.sorgu).strip()
+    if not sorgu:
+        ap.error("sorgu boş olamaz")
 
     sozluk = lotm.sozluk_yukle()
     sozluk.terimler.extend(kelimeler_yukle())
 
     sonuc = sozluk.ara(sorgu)
-    if eksik:
+    if a.eksik:
         sonuc = [t for t in sonuc if not t.zh]
 
     if not sonuc:
@@ -83,7 +80,7 @@ def main():
 
     print(f"'{sorgu}' icin {len(sonuc)} eslesme:\n")
     for t in sonuc:
-        yaz(t, notlar)
+        yaz(t, a.notes)
         print()
 
 

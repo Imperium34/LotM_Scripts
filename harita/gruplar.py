@@ -46,10 +46,9 @@ def gruplar(no: int, ikinci: str = "en") -> dict:
         return {}
     pa = bolum.paragraflar(a.metin.strip(), bolum.KAYNAKLAR["zh"][2])
     pb = bolum.paragraflar(b.metin.strip(), bolum.KAYNAKLAR[ikinci][2])
-    capalar = set(bolum._capa.capa_bul(pa, pb, bolum._CAPA_SOZLUGU))
     ad = ikinci.upper()
     out = {}
-    for k, (ia, ib) in enumerate(bolum.hizala(pa, pb, capalar), 1):
+    for k, (ia, ib) in enumerate(bolum.capali_hizala(pa, pb), 1):
         out[k] = {
             "ZH": AYIRICI.join(pa[i] for i in ia),
             ad: AYIRICI.join(pb[j] for j in ib),

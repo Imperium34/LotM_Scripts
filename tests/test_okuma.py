@@ -379,11 +379,14 @@ def test_ucdan_uca_coklu_bolum_tek_inceleme_ve_sunucu(tmp_path, monkeypatch):
     adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
 
     def post(yol, govde):
+        nonlocal d
+        govde.update(dosya=d["dosya"], surum=d["surum"])
         req = urllib.request.Request(
             adres + yol, data=json.dumps(govde).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        return json.loads(urllib.request.urlopen(req, timeout=30).read())
+        d = json.loads(urllib.request.urlopen(req, timeout=30).read())
+        return d
 
     d = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
     kararlar_m = [m for m in d["maddeler"] if m.get("tur") != "uyg"]
@@ -428,6 +431,25 @@ def onizleme_kosu(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "KESIN_YOK", False)
     monkeypatch.setattr(O, "bolum_calistir", lambda *args: (0, "okuma TAMAM"))
     return bolum, rapor, klasor
+
+
+def test_basarisiz_okuma_eski_ciktiyi_uygulamaz(onizleme_kosu, monkeypatch):
+    bolum, rapor, _ = onizleme_kosu
+    once = bolum.read_bytes()
+    monkeypatch.setattr(O, "bolum_calistir", lambda *args: (1, "HATA: yeni motor çalışmadı"))
+    assert O.main(["1", "--zh-kontrol-yok"]) == 1
+    assert bolum.read_bytes() == once
+    assert not (rapor / "1" / "inceleme.md").exists()
+    assert not (rapor / "1" / O.UYGULANDI).exists()
+
+
+def test_otomatik_motor_yokken_hazir_cikti_bolume_yazmaz(onizleme_kosu, monkeypatch):
+    bolum, _, _ = onizleme_kosu
+    once = bolum.read_bytes()
+    monkeypatch.setenv("LOTM_CLAUDE", "/olmayan/claude")
+    monkeypatch.setattr(O.motorlar, "motor_sec", lambda *_: "claude")
+    assert O.main(["1", "--otomatik", "--zh-kontrol-yok"]) == 1
+    assert bolum.read_bytes() == once
 
 
 @pytest.mark.parametrize(("sonuc", "zh", "neden"), [

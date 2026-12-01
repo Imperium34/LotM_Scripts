@@ -110,9 +110,8 @@ def test_paragraflar_bos_satirsiz_cince_metni_satir_satir_boler():
 
 def test_paragraflar_baslik_satirini_atar(lotm_modulu):
     """
-    SART: EN tarafta bolum adi IKI KEZ gecer (clean_html hem baslik
-    ogesinden hem govdeden alir), ZH tarafta _ayir 第…章 satirini govdeye
-    dahil eder. Temizlenmezse hizalayici sabit bir ofsetle basliyor.
+    Eski EN cilt dosyalarinda EPUB'un <title> ve govde basliklari birlikte
+    bulunabilir. Iki satir da atilmazsa hizalayici sabit bir ofsetle basliyor.
     """
     import bolum
     lotm = lotm_modulu

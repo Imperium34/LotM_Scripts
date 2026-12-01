@@ -131,6 +131,25 @@ def test_cekirdek_guncellenince_taze_bozulur(ceviri_deposu):
     assert len(sayac.read_text().splitlines()) == 2
 
 
+def test_model_ve_efor_degisiminde_yeniden_cevirir(ceviri_deposu, monkeypatch):
+    _, _, sayac, _ = ceviri_deposu
+    for model, sayi in [("opus", 1), ("opus", 1), ("sonnet", 2)]:
+        assert C.main(["70", "--kuru", "--model", model]) == 0
+        assert len(sayac.read_text().splitlines()) == sayi
+    monkeypatch.setenv("LOTM_EFOR", "medium")
+    assert C.main(["70", "--kuru", "--model", "sonnet"]) == 0
+    assert len(sayac.read_text().splitlines()) == 3
+
+
+def test_var_olan_bolum_modelden_once_korunur(ceviri_deposu):
+    bolumler, _, sayac, _ = ceviri_deposu
+    hedef = bolumler / "0070.md"
+    hedef.write_text("Eski bölüm")
+    assert C.main(["70", "--yeniden"]) == 1
+    assert not sayac.exists()
+    assert hedef.read_text() == "Eski bölüm"
+
+
 def _takvim_kur(bolumler):
     takvim = C.TD.varsayilan_takvim_yolu(bolumler)
     takvim.parent.mkdir()

@@ -71,10 +71,15 @@ class SahteBolum:
         return "son adim tamam"
 
 
-def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=()):
+def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=(), eski_birlestir=False):
     klasor = tmp_path / f"p{ic_paralel}"
     klasor.mkdir()
     b = SahteBolum(klasor)
+    if eski_birlestir:
+        monkeypatch.setattr(b, "birlestir", lambda *_: b._cift("5_birlestir"))
+        _, cikti = b.birlestir()[0]
+        cikti.write_text("önceki birleştirme")
+        S.motorlar.motor_etiketi_yaz(cikti, "codex")
     monkeypatch.setattr(S, "Bolum", lambda no, boy, ek=(): b)
     monkeypatch.setattr(S, "ikinci_motor", lambda *x, **k: "codex")
     monkeypatch.setattr(S, "motor_sec", lambda adim, sec=None: "claude")
@@ -99,7 +104,8 @@ def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=()):
 
     monkeypatch.setattr(S, "yurut", sahte_yurut)
     a = SimpleNamespace(parti_boyu=6000, yanki="", kararlar=False, bastan=False, kuru=False,
-                        kesin_yok=False, zincir_yeniden=False, motor=[], model=None, sure=30,
+                        kesin_yok=False, zincir_yeniden=False,
+                        motor=["birlestir=claude"] if eski_birlestir else [], model=None, sure=30,
                         ic_paralel=ic_paralel)
     otomatik = list(S.MODEL_ADIMLARI) + ["donem"]
     k, kisa = S.bolum_isle(99, a, otomatik, {}, cift=True, donem=True, cift_okuma=True)
@@ -147,6 +153,14 @@ def test_basarisiz_okuma_sadakati_okumasiz_kurar_birlestir_beklemede(tmp_path, m
     assert len(b.sadakat_okumalari) == 1
     assert not (klasor / "5_birlestir_cikti.md").exists()
     assert "onceki gecisler bitince" in (klasor / "DURUM.md").read_text(encoding="utf-8")
+
+
+def test_basarisiz_birlestir_eski_ciktiyi_uygulamaz(tmp_path, monkeypatch):
+    k, kisa, klasor, _, _, _ = kos(tmp_path, monkeypatch, 2, gecikme=0, eski_birlestir=True,
+                                    hata=("5_birlestir_cikti.md",))
+    assert k == 1 and "son adim tamam" not in kisa
+    assert (klasor / "5_birlestir_cikti.md").read_text() == "önceki birleştirme"
+    assert "HATA      birlestir" in (klasor / "DURUM.md").read_text()
 
 
 def test_hiz_siniri_gorulunce_kalan_cagrilar_sirayla():

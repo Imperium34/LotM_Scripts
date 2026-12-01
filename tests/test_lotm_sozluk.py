@@ -32,6 +32,14 @@ def test_en_arama_adi_verilirse_o_kullanilir():
     assert "Cosmos" not in t.arama_adaylari()
 
 
+def test_sozluk_arama_ingilizce_adi_ve_arama_adini_bulur():
+    t = lotm.Terim(tr="Dimağ Beden", en="Heart and Mind Body",
+                   en_arama_adi=["Body of Heart and Mind"])
+    sozluk = lotm.Sozluk([t], veri={})
+    assert sozluk.ara("body of HEART and mind") == [t]
+    assert sozluk.ara("Heart and Mind Body") == [t]
+
+
 def test_yml_iki_alani_ayri_okur(tmp_path):
     pytest.importorskip("yaml")
     yol = tmp_path / "sozluk.yml"

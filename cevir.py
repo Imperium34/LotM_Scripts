@@ -53,6 +53,7 @@ LOTM_CEVIRI_RAPOR (rapor klasoru), LOTM_CEKIRDEK (cekirdek istem yolu), LOTM_TIK
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -167,13 +168,10 @@ def claude_komutu(model: str | None, sistem: Path) -> list:
 
 def motor_adi(motor: str, model: str | None) -> str:
     """tikler.md ve DURUM.md icin: hangi motor/model cevirdi."""
+    ad, _ = M.model_ve_efor(motor, model)
     if motor == "claude":
-        return model or os.environ.get("LOTM_MODEL", M.VARSAYILAN_MODEL)
-    if motor == "codex":
-        m = os.environ.get("LOTM_CODEX_MODEL", M.CODEX_MODEL)
-    else:
-        m = os.environ.get("LOTM_AGY_MODEL", M.AGY_MODEL)
-    return f"{motor}/{m}" if m else motor
+        return ad
+    return f"{motor}/{ad}" if ad else motor
 
 
 def ayristir(ham: str, no: int | None = None) -> dict:
@@ -346,6 +344,9 @@ def main(argv=None) -> int:
     girdi, ham = klasor / "girdi.md", klasor / "cikti_ham.md"
     durum = [f"# {no}. bölüm — çeviri", ""]
     eski_bayt = lotm.dosya_anlik(hedef)
+    if eski_bayt is not None and not (a.uzerine_yaz or a.hazirla or a.kuru):
+        print(f"DUR: {hedef.name} zaten var. Üzerine yazmak için --uzerine-yaz (yedek alınır).")
+        return 1
 
     # 1. denetim
     if not sablon.exists():
@@ -377,10 +378,24 @@ def main(argv=None) -> int:
 
     # 3. ceviri
     motor = M.motor_sec("cevir", {"cevir": a.motor} if a.motor else None)
+    model, efor = M.model_ve_efor(motor, a.model)
+    ayarlar = json.dumps({"motor": motor, "model": model, "efor": efor}, ensure_ascii=False) + "\n"
+    ayar_yolu = ham.with_name(f"{ham.name}.ayar.json")
+    eski_ayar = lotm.dosya_anlik(ayar_yolu)
+    # Elle kaydedilen eski çıktılar çalışmaya devam eder; açık bir model/efor
+    # seçimi varsa hangi ayarla üretildiği bilinmeyen çıktı kullanılmaz.
+    ortam_ayarlari = {
+        "claude": ("LOTM_MODEL", "LOTM_EFOR"),
+        "codex": ("LOTM_CODEX_MODEL", "LOTM_CODEX_EFOR"),
+        "antigravity": ("LOTM_AGY_MODEL", "LOTM_AGY_EFOR"),
+    }
+    varsayilan = not (motor == "claude" and a.model) and not any(
+        k in os.environ for k in ortam_ayarlari[motor])
+    ayni_ayar = varsayilan if eski_ayar is None else eski_ayar == ayarlar.encode("utf-8")
     en_yeni_girdi = max(girdi.stat().st_mtime, cekirdek.stat().st_mtime)
     taze = (ham.exists() and bool(ham.read_text(encoding="utf-8").strip())
             and ham.stat().st_mtime >= en_yeni_girdi
-            and M.etiket_oku(ham) == motor)
+            and M.etiket_oku(ham) == motor and ayni_ayar)
     if taze and not a.yeniden:
         print(f"çeviri: {ham.name} güncel, model çalıştırılmadı (--yeniden ile zorlanır)")
     else:
@@ -403,9 +418,10 @@ def main(argv=None) -> int:
         q = M.calistir(gonder, motor, a.model, a.sure, cwd=klasor, ek_argumanlar=ek, gecici=ham)
         if not q.ok:
             return 1
-        motor = q.motor
+        lotm.atomik_yaz(ayar_yolu, "")  # yazım yarıda kalırsa önbellek kullanılamaz
         lotm.atomik_yaz(ham, q.metin)
-        M.motor_etiketi_yaz(ham, motor)
+        M.motor_etiketi_yaz(ham, q.motor)
+        lotm.atomik_yaz(ayar_yolu, ayarlar)
         print(f"  {time.time() - t0:.0f} sn, {len(q.metin) // 1000} KB")
     motor = M.etiket_oku(ham)
     if motor != "claude":
@@ -434,38 +450,33 @@ def main(argv=None) -> int:
     else:
         eski = (eski_bayt.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
                 if eski_bayt is not None else None)
-        if eski is not None and not a.uzerine_yaz:
-            durum.append(f"- {hedef.name} zaten var; yazılmadı (--uzerine-yaz)")
-            print(f"DUR: {hedef.name} zaten var. Üzerine yazmak için --uzerine-yaz (yedek alınır).")
+        try:
+            ceviri = bolum_dosyasi(parca["baslik"], no, parca["govde"], eski).encode("utf-8")
+            anlik = {hedef: eski_bayt}
+            dogrula = None
+            if not TD.on_madde(ceviri.decode("utf-8")).get("date"):
+                anlik.update({yol: yol.read_bytes() for yol in TD.kunye_yollari(hedef.parent)
+                              if yol != hedef})
+                ceviri = tarih_ver(hedef, ceviri, anlik)
+                dogrula = lambda: TA.bolum_listesini_dogrula(hedef.parent, anlik)
+            yedek = lotm.bolumleri_yaz(hedef.parent, anlik, {hedef: ceviri},
+                                      etiket="cevir", dogrula=dogrula)
+        except (OSError, ValueError) as e:
+            mesaj = f"HATA: {e}. Çeviri çıktısı: {ham}"
+            durum.append(f"- {mesaj}")
+            print(mesaj)
             kod = 1
         else:
-            try:
-                ceviri = bolum_dosyasi(parca["baslik"], no, parca["govde"], eski).encode("utf-8")
-                anlik = {hedef: eski_bayt}
-                dogrula = None
-                if not TD.on_madde(ceviri.decode("utf-8")).get("date"):
-                    anlik.update({yol: yol.read_bytes() for yol in TD.kunye_yollari(hedef.parent)
-                                  if yol != hedef})
-                    ceviri = tarih_ver(hedef, ceviri, anlik)
-                    dogrula = lambda: TA.bolum_listesini_dogrula(hedef.parent, anlik)
-                yedek = lotm.bolumleri_yaz(hedef.parent, anlik, {hedef: ceviri},
-                                          etiket="cevir", dogrula=dogrula)
-            except (OSError, ValueError) as e:
-                mesaj = f"HATA: {e}. Çeviri çıktısı: {ham}"
-                durum.append(f"- {mesaj}")
-                print(mesaj)
-                kod = 1
-            else:
-                if yedek:
-                    durum.append(f"- Yedek: {yedek / hedef.name}")
-                    print(f"  yedek: {yedek / hedef.name}")
-                durum.append(f"- Yazıldı: {hedef}")
-                print(f"yazıldı: {hedef}")
-                tikler = yeni_tikler(parca["durum_notu"])
-                eklenen = tik_ekle(no, tikler, motor_adi(motor, a.model))
-                if eklenen:
-                    durum.append(f"- {eklenen} yeni tik → {TIKLER.name}")
-                    print(f"  {eklenen} yeni tik → {TIKLER}")
+            if yedek:
+                durum.append(f"- Yedek: {yedek / hedef.name}")
+                print(f"  yedek: {yedek / hedef.name}")
+            durum.append(f"- Yazıldı: {hedef}")
+            print(f"yazıldı: {hedef}")
+            tikler = yeni_tikler(parca["durum_notu"])
+            eklenen = tik_ekle(no, tikler, motor_adi(motor, a.model))
+            if eklenen:
+                durum.append(f"- {eklenen} yeni tik → {TIKLER.name}")
+                print(f"  {eklenen} yeni tik → {TIKLER}")
 
     (klasor / "DURUM.md").write_text("\n".join(durum) + "\n", encoding="utf-8")
     if kod:

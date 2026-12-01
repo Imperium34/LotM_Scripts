@@ -65,7 +65,7 @@ import capa as _capa
 from lotm import gecis_bolumu
 import turkce
 
-_CAPA_SOZLUGU = _capa.sozluk_yukle()
+_CAPA_SOZLUGU = B._CAPA_SOZLUGU
 
 # Betik klasorune bagli (orada .gitignore'da). Eskiden cwd'ye gore goreliydi:
 # baska bir klasorden calistirmak yeni, bos bir onbellek acip butun
@@ -118,8 +118,7 @@ def _hizala_bolum(k_par, h_par, kaynak, hedef):
     hizalayici kimi yerde kacinilmaz olarak kayacaktir.
     Cozum kaymayi ortadan kaldirmak degil, KARANTINAYA ALMAK.
     """
-    capalar = set(_capa.capa_bul(k_par, h_par, _CAPA_SOZLUGU))
-    gruplar = B.hizala(k_par, h_par, capalar)
+    gruplar = B.capali_hizala(k_par, h_par)
     nereye, grup_no = {}, {}
     for g, (ia, ib) in enumerate(gruplar):
         for j in ia:
@@ -160,23 +159,15 @@ class HizalanmisBolum:
 
     def ayarla(self, sonuc):
         self._sonuc = sonuc
-        ONBELLEK_DIZINI.mkdir(exist_ok=True)
-        gecici = self._yol.with_suffix(".tmp")
-        gecici.write_bytes(pickle.dumps(sonuc))
-        gecici.replace(self._yol)  # yarim yazilmis dosya kalmasin
-        # bu bolumun eski surumlerini temizle
-        for eski in self._yol.parent.glob(
-            f"{self.kaynak}-{self.hedef}-{self.no}-*.pkl"
-        ):
-            if eski != self._yol:
-                eski.unlink(missing_ok=True)
+        self._yol.parent.mkdir(parents=True, exist_ok=True)
+        lotm.atomik_yaz(self._yol, pickle.dumps(sonuc))
 
     @property
     def hizalama(self):
         if self._sonuc is None:
-            if self._yol.exists():
+            try:
                 self._sonuc = pickle.loads(self._yol.read_bytes())
-            else:
+            except (FileNotFoundError, EOFError, pickle.UnpicklingError):
                 self.ayarla(
                     _hizala_bolum(self.k_par, self.h_par, self.kaynak, self.hedef)
                 )
@@ -202,7 +193,7 @@ def hepsini_hizala(onbellek, isci=None):
             b.ayarla(sonuc)
 
 
-def hizalama_onbellegi(kaynak: str, hedef: str, aralik):
+def hizalama_onbellegi(kaynak: str, hedef: str, aralik, *, paylas=False):
     """
     Ortak bolumleri yukler. Hizalama LAZY'dir (bkz. HizalanmisBolum).
 
@@ -212,7 +203,7 @@ def hizalama_onbellegi(kaynak: str, hedef: str, aralik):
 
     def oku(ad):
         try:
-            return lotm.bolum_sozlugu(yukle[ad]())
+            return B.kaynagi_getir(ad) if paylas else lotm.bolum_sozlugu(yukle[ad]())
         except (FileNotFoundError, OSError) as e:
             sys.exit(
                 f"{ad.upper()} kaynagi okunamadi: {e}\n"
@@ -763,7 +754,7 @@ def fark_kayitlari(kayitlar) -> list:
     return out
 
 
-def main() -> int:
+def main(argv=None, *, paylas=False) -> int:
     ap = argparse.ArgumentParser(
         description="Sozlugun tamamini yayimlanmis metne karsi tarar."
     )
@@ -813,7 +804,7 @@ def main() -> int:
         "--bulgular", default=None,
         help="eslesmeyen gecisleri ve eski karsiliklari fark.py icin TSV olarak yaz",
     )
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
 
     import shutil
 
@@ -846,9 +837,8 @@ def main() -> int:
                     or (ayin_tekil is not None and x[2].tr == "Ayin"
                         and q in lotm.tr_kucult("Ayin İlmi"))]
     kullanilan = sorted({k for k, *_ in terimler})
-    onbellekler = {
-        k: hizalama_onbellegi(k, a.hedef, CD.bolum_araligi(a.bolum)) for k in kullanilan
-    }
+    aralik = CD.bolum_araligi(a.bolum)
+    onbellekler = {k: hizalama_onbellegi(k, a.hedef, aralik, paylas=paylas) for k in kullanilan}
     # Tam taramada hizalamalar bastan, cok cekirdekte hesaplanir.
     if not a.ayrinti:
         for ob in onbellekler.values():

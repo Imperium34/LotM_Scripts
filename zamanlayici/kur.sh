@@ -3,7 +3,7 @@
 #   systemctl --user disable --now lotm-haftalik.timer
 set -euo pipefail
 cd "$(dirname "$0")"
-mkdir -p ~/.config/systemd/user ../Reports/haftalik
+mkdir -p ~/.config/systemd/user
 ln -sf "$PWD/lotm-haftalik.service" ~/.config/systemd/user/
 ln -sf "$PWD/lotm-haftalik.timer" ~/.config/systemd/user/
 systemctl --user daemon-reload

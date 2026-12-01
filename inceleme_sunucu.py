@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -126,8 +127,16 @@ def toplu_yaz(metin: str, isaret: bool) -> str:
     return re.sub(r"\[.\] Bu bölümdeki işaretsiz", f"[{'x' if isaret else ' '}] Bu bölümdeki işaretsiz", metin, count=1)
 
 
-def yaz(yol: Path, metin: str) -> None:
-    S.lotm.atomik_yaz(yol, metin)
+class IncelemeBayat(ValueError):
+    pass
+
+
+def surum(ham: bytes) -> str:
+    return hashlib.sha256(ham).hexdigest()
+
+
+def metni_coz(ham: bytes) -> str:
+    return ham.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 # ------------------------------------------------------------------ baglam
@@ -397,7 +406,8 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
 
         def durum(self):
             yol, baglam = oturum.yol, oturum.baglam
-            metin = yol.read_text(encoding="utf-8")
+            ham = yol.read_bytes()
+            metin = metni_coz(ham)
             ms, toplu_var, toplu = maddeler(metin)
             bolum_maddeleri = {}
             for m in ms:
@@ -412,7 +422,8 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
                 b = oturum.baglam_al(u["bolum"]) if u.get("bolum") is not None else baglam
                 u.update(b.bul(dict(u, eski=u["yeni"])))  # bolumde artik ✓ duruyor
                 ms.append(u)
-            return {"dosya": str(yol), "maddeler": ms, "toplu_var": toplu_var, "toplu": toplu,
+            return {"dosya": str(yol), "surum": surum(ham),
+                    "maddeler": ms, "toplu_var": toplu_var, "toplu": toplu,
                     "bolum": oturum.no, "kuyruk": list(oturum.kuyruk), "isaretsiz": isaretsiz(metin),
                     "uygulanabilir": oturum.kip is not None and oturum.no is not None,
                     "uygulananlar": list(oturum.uygulananlar)}
@@ -436,10 +447,10 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
             try:
                 veri = json.loads(self.rfile.read(uzunluk) or b"{}")
                 if self.path == "/api/uygula":
-                    return self.uygula()
+                    return self.uygula(veri)
                 with KILIT:
                     yol = oturum.yol
-                    metin = yol.read_text(encoding="utf-8")
+                    metin = metni_coz(self.guncel_dosya(veri))
                     if self.path == "/api/madde":
                         kabul, ret = bool(veri["kabul"]), bool(veri["ret"])
                         if kabul and ret:
@@ -452,18 +463,30 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
                         metin = toplu_yaz(metin, bool(veri["isaret"]))
                     else:
                         return self.json_gonder({"hata": "yok"}, 404)
-                    yaz(yol, metin)
+                    S.lotm.atomik_yaz(yol, metin, degistirmeden_once=lambda: self.guncel_dosya(veri))
                     yanit = self.durum()
+            except IncelemeBayat:
+                return self.json_gonder(
+                    {"hata": "İnceleme değişti. Sayfayı yenileyip kararınızı tekrar verin."}, 409)
             except Exception as e:  # noqa: BLE001
                 return self.json_gonder({"hata": f"{type(e).__name__}: {e}"}, 400)
             self.json_gonder(yanit)
 
-        def uygula(self):
+        def guncel_dosya(self, veri):
+            if oturum.bitti or veri.get("dosya") != str(oturum.yol):
+                raise IncelemeBayat
+            ham = S.lotm.dosya_anlik(oturum.yol)
+            if ham is None or veri.get("surum") != surum(ham):
+                raise IncelemeBayat
+            return ham
+
+        def uygula(self, veri):
             with KILIT:
                 if oturum.bitti:
                     return self.json_gonder({"bitti": True, "uygulananlar": list(oturum.uygulananlar)})
                 if oturum.kip is None or oturum.no is None:
                     return self.json_gonder({"hata": "bu dosya buradan uygulanamaz (komut satirindan --kararlar)"}, 400)
+                self.guncel_dosya(veri)
                 no = oturum.no
                 no_ad = f"{no}. bölüm" if isinstance(no, int) else str(no)
                 tamam, cikti = oturum.kip.uygula(no)
@@ -542,7 +565,7 @@ textarea{width:100%;min-height:90px;font:inherit;background:var(--bg);color:var(
 n sıradaki işaretsiz · u geri al · g uygulanmış düzeltmeyi geri alınacak diye işaretle · A (Shift+a) kararları uygula ve sıradaki bölümü aç. Her tuş dosyaya hemen yazılır.</p>
 <p id="sonuc" class="ek"></p><p id="hata" class="uyari"></p></main>
 <script>
-let veri=null, sirali=[], sira=0, listeDisi=null, gecmis=[], duzenle=false, isleniyor=false;
+let veri=null, sirali=[], sira=0, listeDisi=null, gecmis=[], duzenle=false, isleniyor=false, uyguluyor=false;
 const $=id=>document.getElementById(id);
 const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const bekleyen=m=>karar(m)&&m.on&&!m.onay;
@@ -572,11 +595,14 @@ async function al(){
  try{const r=await fetch("/api/maddeler");veri=await r.json();kur()}
  catch(e){$("hata").textContent=`Sunucuya erişilemedi: ${e}`}
 }
+function istekGovdesi(govde){
+ return JSON.stringify({...govde,dosya:veri.dosya,surum:veri.surum});
+}
 async function gonder(yol,govde){
- if(isleniyor) return false;
+ if(!veri||isleniyor||uyguluyor) return false;
  isleniyor=true;
  try{
-  const r=await fetch(yol,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(govde)});
+  const r=await fetch(yol,{method:"POST",headers:{"Content-Type":"application/json"},body:istekGovdesi(govde)});
   const j=await r.json(); if(j.hata){$("hata").textContent=j.hata;return false}
   const k=secili()?.k;
   $("hata").textContent="";veri=j;kur(k);return true;
@@ -689,14 +715,13 @@ async function eylem(a){
  else if(a==="h") await isle(m,{hep:!m.hep});
  else if(a==="e"){duzenle=true;goster()}
 }
-let uyguluyor=false;
 async function uygula(){
- if(!veri||!veri.uygulanabilir||uyguluyor) return;
+ if(!veri||!veri.uygulanabilir||uyguluyor||isleniyor) return;
  const bas=typeof veri.bolum==="number"?`${veri.bolum}. bölümde`:`${veri.bolum} için`;
  if(veri.isaretsiz&&!confirm(`${bas} ${veri.isaretsiz} işaretsiz madde var; uygulanmayacaklar (kutusu boş kalır). Yine de uygulansın mı?`)) return;
  uyguluyor=true; $("uygula").disabled=true; $("sonuc").textContent=`${veri.bolum} uygulanıyor…`;
  try{
-  const r=await fetch("/api/uygula",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const r=await fetch("/api/uygula",{method:"POST",headers:{"Content-Type":"application/json"},body:istekGovdesi({})});
   const j=await r.json();
   if(j.hata){$("hata").textContent=j.hata;$("sonuc").textContent="";return}
   $("hata").textContent=""; $("sonuc").textContent=j.sonuc||"";

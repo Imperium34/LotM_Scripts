@@ -31,11 +31,17 @@ Kullanim:
     sablon.py 86 --kopyala        model yok: sohbette duzeltilen Reports/sablon/Ch_86/Ch_86.md'yi
                                   yeniden Tools/Schemas'a koy (yedekler) ve denetle
     sablon.py 86 --model M        (varsayilan opus[1m]; LOTM_SABLON_MODEL)
+    sablon.py 86 --motor antigravity --deneme
+                                  agy ile uret (LOTM_AGY_MODEL ya da --model), Reports/sablon/Ch_86-antigravity/'e
+                                  yaz, sablon_denetle calistir; Tools/Schemas'a dokunmaz. agy dosya yazamadigi
+                                  icin sablon, anahtar ve sohbet cevapta isaretli bolumlerle gelir.
+                                  (--deneme olmadan da calisir: o zaman Tools/Schemas'a konur; 'devam' yok.)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -64,6 +70,50 @@ HAZIRLIK = BETIKLER / "Reports" / "hazirlik"
 ONCE = Path(os.environ.get("LOTM_ONCE_RAPOR") or BETIKLER / "Reports" / "once")
 RAPOR = Path(os.environ.get("LOTM_SABLON_RAPOR") or BETIKLER / "Reports" / "sablon")
 BECERI_PARCALARI = ("SKILL", "sartname", "sohbet_ciktilari")
+
+# Dosya yazamayan motorlar (antigravity) ciktiyi cevapta bu isaretlerle verir.
+DOSYA_ISARETI = "===== DOSYA: {} ====="
+SOHBET_ISARETI = "===== SOHBET ====="
+
+
+def agy_izinleri(klasor: Path | None = None) -> list:
+    """1 Ara: Claude'un sablon araclarinin agy karsiligi (--settings, yalniz bu oturum).
+    Basliksiz agy izin soramaz; izinsiz komut ya da calisma klasoru disi okuma cagriyi dusurur.
+    agy'de command(...) sonda '*' glob almaz (yalniz command(*) genel jokeri vardir); sol bastan
+    kelime on eki eslestirir ('command(grep)' -> 'grep -rn ...'). LOTM_AGY_SABLON_IZIN (JSON
+    liste) ile degistirilir; '[]' hic izin eklemez (komutsuz kip)."""
+    ortam = os.environ.get("LOTM_AGY_SABLON_IZIN")
+    if ortam is not None:
+        return json.loads(ortam)
+    # 1. Dosya okuma: cwd disi yollar ya da alt .git kokleri (Scripts/, Imperium34.github.io/)
+    # yuzunden read_file 'ask' durumuna dusmesin.
+    kok = KOK.resolve()
+    okuma_kokleri = [kok]
+    for aday in (klasor, RAPOR, ONCE, HAZIRLIK, SABLONLAR, KELIMELER):
+        if aday is None:
+            continue
+        cozulmus = Path(aday).resolve()
+        if cozulmus != kok and not cozulmus.is_relative_to(kok) and cozulmus not in okuma_kokleri:
+            okuma_kokleri.append(cozulmus)
+    okuma_yollari = [f"read_file({y})" for y in okuma_kokleri]
+    # 2. Salt okunur proje betikleri (python3 ve python; mutlak + goreli yollar).
+    betikler = []
+    for ad in ("bolum.py", "sozluk_ara.py"):
+        tam = (BETIKLER / ad).resolve()
+        for py in ("python3", "python"):
+            betikler += [
+                f"command({py} {tam})",
+                f"command({py} Scripts/{ad})",
+                f"command({py} ./Scripts/{ad})",
+            ]
+    # 3. Salt okunur arama ve inceleme komutlari (sed/find/awk/sort/uniq/tee/xargs yok:
+    # dosyaya yazabilir ya da alt komut calistirabilir).
+    oku = [
+        "grep", "egrep", "fgrep", "rg",
+        "cat", "nl", "head", "tail", "wc",
+        "ls", "stat", "file", "diff", "pwd", "realpath",
+    ]
+    return okuma_yollari + betikler + [f"command({k})" for k in oku]
 
 # sohbet.md'nin basliklari: oneri isleme bunlari arar, degistirmeyin.
 BASLIKLAR = [
@@ -162,7 +212,8 @@ def girdiler(no: int, klasor: Path) -> list[tuple[str, Path, str]]:
     ]
 
 
-def istem_kur(no: int, klasor: Path, liste: list, beceri: list[Path] | None = None) -> str:
+def istem_kur(no: int, klasor: Path, liste: list, beceri: list[Path] | None = None,
+              motor: str = "claude", izinler: list | None = None) -> str:
     oku, ara, eksik = [], [], []
     for e, y, k in liste:
         yol = Path(y)
@@ -177,6 +228,50 @@ def istem_kur(no: int, klasor: Path, liste: list, beceri: list[Path] | None = No
     beceri_metin = "\n".join(f"- {b}" for b in beceri_listesi)
     basliklar = "\n".join(BASLIKLAR)
     n = chr(10)
+    if motor == "claude":
+        teslim_1 = (f"1. Şablonu `{klasor / f'Ch_{no}.md'}` dosyasına, Çince anahtar dosyasını "
+                    f"`{klasor / f'Ch_{no}_zh.tsv'}` dosyasına yaz. Başka hiçbir dosyayı yazma ya da "
+                    "değiştirme. `sablon_denetle.py`'yi betik kendisi çalıştıracak; hatırlatma satırı gerekmez.")
+        teslim_2 = "2. Son cevabın (sohbet kısmı) yalnız şu başlıkları, bu sırayla ve aynen taşır;"
+        komut_notu = ""
+        ara_notu = "Tamamını okuma; gerektiğinde Grep ile ara ve ilgili kısmı oku"
+        bolum_notu = (f"Başka bir bölümün metni gerekirse `Source/` dosyalarını açma (Çince gb18030'dur); "
+                      f"`python3 {BETIKLER / 'bolum.py'} <no> --zh --tr` (ya da `--zh --en`) kullan.")
+    else:
+        teslim_1 = (
+            "1. Hiçbir dosya yazma. Cevabın tamamı üç bölümden oluşur; her bölüm kendi işaret satırıyla "
+            "(satırda başka bir şey olmadan) açılır ve bir sonraki işarete ya da cevabın sonuna kadar sürer:\n"
+            f"   - `{DOSYA_ISARETI.format(f'Ch_{no}.md')}` ardından şablonun tamamı, dosyaya yazılacağı gibi\n"
+            f"   - `{DOSYA_ISARETI.format(f'Ch_{no}_zh.tsv')}` ardından Çince anahtar dosyasının tamamı\n"
+            f"   - `{SOHBET_ISARETI}` ardından sohbet kısmı (aşağıda)\n"
+            "   Bölümleri kod bloğuna sarma; işaretlerden önce metin yazma. `sablon_denetle.py`'yi betik kendisi çalıştıracak.")
+        teslim_2 = "2. Sohbet kısmı yalnız şu başlıkları, bu sırayla ve aynen taşır;"
+        # 30 Kas: agy basliksiz kipte 'command' izni soramiyor, komut denemesi butun cagriyi
+        # dusuruyor. Yalniz dosya okuma araci kullanilsin.
+        komut_notu = ""
+        if izinler is None:
+            izinler = agy_izinleri(klasor)
+        komutlar = [m.group(1) for i in izinler if (m := re.fullmatch(r"command\((.+)\)", str(i)))]
+        if komutlar:
+            ara_notu = ("Tamamını okuma; gerektiğinde `grep -n` ile ara ve ilgili kısmı dosya okuma "
+                        "aracıyla oku")
+            bolum_notu = (
+                f"Başka bir bölümün metni gerekirse `Source/` dosyalarını açma (Çince gb18030'dur); "
+                f"`python3 {BETIKLER / 'bolum.py'} <no> --zh --tr` (ya da `--zh --en`) kullan "
+                f"(sözlük araması için `python3 {BETIKLER / 'sozluk_ara.py'} <sorgu>`). "
+                "Yalnız şu komut ön ekleri izinlidir (ardından argüman verilebilir): " +
+                "; ".join(f"`{k}`" for k in komutlar) +
+                ". Her komut tek başına çalışır: boru `|`, `;`, `&&`, `||`, `$(...)`, yönlendirme (`>`, `2>`) "
+                "ya da başka bir program (python -c, sed, awk, find, sort, uniq, echo dahil) kullanma; izin verilmiyor ve "
+                "çağrının tamamını düşürüyor. Emin değilsen komut yerine dosya okuma aracını kullan."
+            )
+        else:
+            ara_notu = ("Tamamını okumak zorunda değilsin; gerektiğinde dosya okuma aracıyla ilgili kısmı "
+                      "(uzunsa parça parça) oku. Grep ya da başka bir komut çalıştırma")
+            bolum_notu = ("Hiçbir kabuk komutu çalıştırma (grep, ls, python, cat dahil): izin verilmiyor ve "
+                        "çağrıyı düşürüyor. Dosyaları yalnız dosya okuma aracıyla, yukarıdaki yollardan oku; "
+                        "`Source/` dosyalarını açma. Başka bir bölümün metni gerekmez: `kaynak.md` ve öteki "
+                        "girdiler yeter.")
     return f"""# {no}. bölüm için Bölüm Açılış Şablonu
 
 Aşağıdaki üç şablon kılavuz dosyasını baştan sona oku ve kurallarını eksiksiz uygula (yalnızca bu üç dosyayı kullan; `Tools/Prompts/old/` altındaki eski sürümleri okuma ya da arama):
@@ -187,18 +282,18 @@ Girdiler yerel dosyalarda; hepsi verilmiş sayılır, kullanıcıdan dosya istem
 Baştan sona oku (uzunsa parça parça):
 {n.join(oku)}
 
-Tamamını okuma; gerektiğinde Grep ile ara ve ilgili kısmı oku (ses haritası özeti bir karakteri ince bırakıyorsa, dökümün açık bıraktığı bir terim, [YENİ] satırlarının yeniden denetimi):
+{ara_notu} (ses haritası özeti bir karakteri ince bırakıyorsa, dökümün açık bıraktığı bir terim, [YENİ] satırlarının yeniden denetimi):
 {n.join(ara)}
 {("Bulunamayanlar (beceri kuralına göre eksik say):" + n + n.join(eksik)) if eksik else ""}
 
 `kaynak.md`'deki ¶ numaraları, çevirmene gidecek hizalama gruplarıdır; şablondaki her ¶ bu numaralarla yazılır.
 
-Başka bir bölümün metni gerekirse `Source/` dosyalarını açma (Çince gb18030'dur); `python3 {BETIKLER / "bolum.py"} <no> --zh --tr` (ya da `--zh --en`) kullan.
+{bolum_notu}{komut_notu}
 
 ## Teslim
 
-1. Şablonu `{klasor / f"Ch_{no}.md"}` dosyasına, Çince anahtar dosyasını `{klasor / f"Ch_{no}_zh.tsv"}` dosyasına yaz. Başka hiçbir dosyayı yazma ya da değiştirme. `sablon_denetle.py`'yi betik kendisi çalıştıracak; hatırlatma satırı gerekmez.
-2. Son cevabın (sohbet kısmı) yalnız şu başlıkları, bu sırayla ve aynen taşır; her başlığın altı `sohbet_ciktilari.md`'deki kurallarla yazılır, boşsa "yok":
+{teslim_1}
+{teslim_2} her başlığın altı `sohbet_ciktilari.md`'deki kurallarla yazılır, boşsa "yok":
 
 {basliklar}
 
@@ -207,6 +302,31 @@ Başlıklardan önce ya da sonra başka metin yazma. Bu cevap bir betik tarafın
 - H'de her ad için, açıklama satırından sonra bir `md` kod bloğu: words.md başlığı ve iki F satırı, önce şablonun kullandığı, sonra öteki seçenek (her biri ötekinin biçimini `yazılmaz` ile yasaklar).
 - G'deki girişler tek bir kod bloğunda; kusur raporları ve eşleşme notları kod bloğunun dışında.
 """
+
+
+def cevabi_ayir(metin: str, no: int) -> dict:
+    """Dosya yazamayan motorun cevabi -> {'Ch_N.md': ..., 'Ch_N_zh.tsv': ..., 'sohbet.md': ...}.
+    Isaret satirlari tek basina durur; bulunmayan bolum sozlukte yer almaz."""
+    adlar = {DOSYA_ISARETI.format(f"Ch_{no}.md"): f"Ch_{no}.md",
+             DOSYA_ISARETI.format(f"Ch_{no}_zh.tsv"): f"Ch_{no}_zh.tsv",
+             SOHBET_ISARETI: "sohbet.md"}
+    out, ad, parca = {}, None, []
+
+    def kapat():
+        if ad is not None:
+            govde = "\n".join(parca).strip("\n")
+            govde = re.sub(r"\A```\w*\n(.*)\n```\Z", r"\1", govde, flags=re.S)
+            out[ad] = govde.rstrip() + "\n"
+
+    for satir in metin.splitlines():
+        anahtar = satir.strip().strip("`").strip()
+        if anahtar in adlar:
+            kapat()
+            ad, parca = adlar[anahtar], []
+        elif ad is not None:
+            parca.append(satir)
+    kapat()
+    return out
 
 
 def cikti_kurtar(
@@ -291,7 +411,7 @@ def _eylem_incele(no: int, klasor: Path) -> int:
     return rc
 
 
-def _hazirla_ve_istem(no: int, klasor: Path) -> tuple[str | None, int]:
+def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude") -> tuple[str | None, int]:
     """1. hazirlik (once.py --sadece-hazirlik), kaynak.md, girdi denetimi, istem.md."""
     print(f"hazirlik: once.py {no} --sadece-hazirlik ...", flush=True)
     p = subprocess.run(
@@ -332,7 +452,7 @@ def _hazirla_ve_istem(no: int, klasor: Path) -> tuple[str | None, int]:
             print(f"HATA: sablon kilavuz dosyasi yok: {b}")
             return None, 1
 
-    istem = istem_kur(no, klasor, liste, beceri=beceri)
+    istem = istem_kur(no, klasor, liste, beceri=beceri, motor=motor)
     lotm.atomik_yaz(klasor / "istem.md", istem)
     return istem, 0
 
@@ -410,14 +530,34 @@ def _eylem_kopyala(no: int, klasor: Path) -> int:
     return _yerine_koy_ve_denetle(no, klasor, oturum)
 
 
+def _deneme_denetle(no: int, klasor: Path) -> int:
+    """--deneme: Tools/Schemas'a dokunmadan sablon_denetle (rapor klasorde)."""
+    cikti = klasor / f"Ch_{no}.md"
+    p = subprocess.run(
+        [sys.executable, str(BETIKLER / "sablon_denetle.py"), str(cikti), "--bolum", str(no),
+         "--cikti", str(klasor / "sablon_denetimi.md")],
+        capture_output=True, text=True, cwd=BETIKLER,
+    )
+    print((p.stdout or "").strip()[-1500:])
+    if p.stderr.strip():
+        print(p.stderr.strip()[-1500:], file=sys.stderr)
+    print()
+    print(f"Deneme sablonu: {cikti}")
+    print(f"Denetim:        {klasor / 'sablon_denetimi.md'}")
+    print(f"Sohbet:         {klasor / 'sohbet.md'}")
+    print(f"Kiyas:          diff {SABLONLAR / f'Ch_{no}.md'} {cikti}")
+    return p.returncode
+
+
 def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
     no = a.no
+    motor = a.motor
     hedef = SABLONLAR / f"Ch_{no}.md"
-    if hedef.exists() and not (a.uzerine_yaz or a.kuru):
+    if hedef.exists() and not (a.uzerine_yaz or a.kuru or a.deneme):
         print(f"HATA: {hedef} zaten var. Yeniden uretmek icin --uzerine-yaz (once yedeklenir).")
         return 1
 
-    istem, kod = _hazirla_ve_istem(no, klasor)
+    istem, kod = _hazirla_ve_istem(no, klasor, motor)
     if kod != 0 or istem is None:
         return kod
     if a.kuru:
@@ -428,6 +568,8 @@ def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
     _onceki_oturumu_yedekle(no, klasor)
     for ad in (cikti.name, cikti_zh.name, "sohbet.md"):
         (klasor / ad).unlink(missing_ok=True)
+    if motor != "claude":
+        return _uret_dosyasiz(a, klasor, istem, motor)
     oturum = str(uuid.uuid4())
     lotm.atomik_yaz(klasor / "oturum.txt", oturum + "\n")
 
@@ -453,7 +595,42 @@ def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
         print(f"HATA: sablon yazilmadi ({s.hata or cikti.name + ' yok'})")
         print(f"Oturuma bakmak icin: cd {KOK} && claude --resume {oturum}")
         return 1
+    if a.deneme:
+        return _deneme_denetle(no, klasor)
     return _yerine_koy_ve_denetle(no, klasor, oturum)
+
+
+def _uret_dosyasiz(a: argparse.Namespace, klasor: Path, istem: str, motor: str) -> int:
+    """antigravity: arac izni yok, dosya yazamaz; cikti cevapta isaretli gelir."""
+    no = a.no
+    if a.model:
+        os.environ["LOTM_AGY_MODEL"] = a.model
+    model = os.environ.get("LOTM_AGY_MODEL") or "(agy varsayilani)"
+    (klasor / "oturum.txt").unlink(missing_ok=True)
+    print(f"sablon: {motor} ({model}) ... uzun surebilir", flush=True)
+    t0 = time.monotonic()
+    izinler = agy_izinleri(klasor)
+    ayarlar = {"permissions": {"allow": izinler}} if izinler else None
+    if izinler:
+        print("  agy izinleri (yalniz bu oturum): " + ", ".join(izinler), flush=True)
+    s = M.calistir(istem, motor, sure=a.sure, cwd=KOK, gecici=klasor / ".sablon",
+                   agy_dosya_okur=True, agy_ayarlar=ayarlar)
+    gecen = int(time.monotonic() - t0)
+    print(f"sablon: bitti ({gecen // 60} dk {gecen % 60} sn)", flush=True)
+    if not s.ok:
+        print(f"HATA: sablon yazilmadi ({s.hata})")
+        return 1
+    lotm.atomik_yaz(klasor / "cevap_ham.md", s.metin)
+    parcalar = cevabi_ayir(s.metin, no)
+    for ad, govde in parcalar.items():
+        lotm.atomik_yaz(klasor / ad, govde)
+    lotm.atomik_yaz(klasor / "motor.txt", f"{motor} {model} {gecen} sn\n")
+    if f"Ch_{no}.md" not in parcalar:
+        print(f"HATA: cevapta sablon isareti yok; ham cevap: {klasor / 'cevap_ham.md'}")
+        return 1
+    if a.deneme:
+        return _deneme_denetle(no, klasor)
+    return _yerine_koy_ve_denetle(no, klasor, "")
 
 
 def _arguman_cozumle(argv=None) -> argparse.Namespace:
@@ -476,9 +653,14 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
         help="model yok: Reports/sablon/Ch_N/'deki sablonu (sohbette duzeltilmis) Tools/Schemas'a koy, denetle",
     )
     ap.add_argument(
-        "--model", default=os.environ.get("LOTM_SABLON_MODEL", "opus[1m]"),
-        help="varsayilan opus[1m] (LOTM_SABLON_MODEL): girdiler ~150k jeton",
+        "--model", default=None,
+        help="claude: varsayilan opus[1m] (LOTM_SABLON_MODEL), girdiler ~150k jeton; "
+             "antigravity: LOTM_AGY_MODEL (or. agy models listesindeki ad)",
     )
+    ap.add_argument("--motor", default=None, choices=list(M.MOTORLAR),
+                    help="claude (varsayilan; LOTM_MOTOR_SABLON) ya da antigravity; codex desteklenmez")
+    ap.add_argument("--deneme", action="store_true",
+                    help="Reports/sablon/Ch_N-<motor>/'e yaz, denetle; Tools/Schemas'a dokunma")
     ap.add_argument("--sure", type=int, default=3600, help="saniye (varsayilan 3600)")
     a = ap.parse_args(argv)
 
@@ -492,13 +674,20 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
         ap.error("--yeniden yalniz 'oneriler' eylemiyle kullanilir")
     if a.kararlar and a.uzerine_yaz:
         ap.error("--kararlar ile --uzerine-yaz birlikte kullanilamaz")
+    if (a.motor or a.deneme) and (a.eylem or a.kararlar or a.kopyala):
+        ap.error("--motor / --deneme yalniz sablon uretirken kullanilir")
+    if (a.motor or os.environ.get("LOTM_MOTOR_SABLON")) == "codex":
+        ap.error("codex sablon icin desteklenmiyor (dosya okuma/yazma izni yok)")
+    a.motor = M.motor_sec("sablon", {"sablon": a.motor} if a.motor else None)
+    if a.motor == "claude" and not a.model:
+        a.model = os.environ.get("LOTM_SABLON_MODEL", "opus[1m]")
     return a
 
 
 def main(argv=None) -> int:
     a = _arguman_cozumle(argv)
     no = a.no
-    klasor = RAPOR / f"Ch_{no}"
+    klasor = RAPOR / (f"Ch_{no}-{a.motor}" if a.deneme else f"Ch_{no}")
 
     if a.eylem == "devam":
         return _eylem_devam(no, klasor)

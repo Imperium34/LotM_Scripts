@@ -60,7 +60,6 @@ Kullanim:
 
 import re
 import sys
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -366,7 +365,16 @@ def turkce_sayilar(metin: str) -> set:
 
 
 _PARA_TR = re.compile(r"(?:sterlin|soli|peni)")
-_BIRIM_TR = re.compile(r"\d+(?:[.,:]\d+)*|[a-zçğıöşüâîû]+")
+_KOD_TR = re.compile(r"\d+(?:[-–]\d+)+")
+_ZAMAN_TR = re.compile(r"(?<!\w)(yarım|buçuk|çeyrek)")
+
+
+def _para_indisleri(metin: str, konumlu: list) -> list:
+    secilen = set()
+    for cumle in re.finditer(r"(?:[^.!?…\n]|(?<=\d)\.(?=\d))+", tr_kucult(metin)):
+        if _PARA_TR.search(cumle.group()):
+            secilen.update(i for i, (_, p) in enumerate(konumlu) if cumle.start() <= p < cumle.end())
+    return sorted(secilen)
 
 
 def turkce_para_listesi(metin: str) -> list:
@@ -376,13 +384,8 @@ def turkce_para_listesi(metin: str) -> list:
     degisikligi, pencerede baska bir yerde gecen "yedi" yuzunden kacar. Cumle
     siniri yeter: "en fazla dört, kenar semtte altı peni" gibi birimi
     yalniz sona koyan sayimlar da yakalanir."""
-    t = tr_kucult(metin)
     konumlu = _sayilar_konumlu(metin)
-    secilen = set()
-    for c in re.finditer(r"(?:[^.!?…\n]|(?<=\d)\.(?=\d))+", t):
-        if _PARA_TR.search(c.group()):
-            secilen |= {j for j, (_, ps) in enumerate(konumlu) if c.start() <= ps < c.end()}
-    return [konumlu[j][0] for j in sorted(secilen)]
+    return [konumlu[i][0] for i in _para_indisleri(metin, konumlu)]
 
 
 def turkce_para(metin: str) -> set:
@@ -420,6 +423,55 @@ def _tr_baglam(zh: str, tr: str, konum: int, tur: str) -> str:
     return _kisalt(tr, orani, orani, 35, 35)
 
 
+def _tr_adaylari(metin: str) -> dict:
+    konumlu = _sayilar_konumlu(metin)
+    sayilar = [(deger, {("sayı", i)}) for i, (deger, _) in enumerate(konumlu)]
+    return {
+        "sayı": sayilar,
+        "para": [sayilar[i] for i in _para_indisleri(metin, konumlu)],
+        "ay": [(ay, {("ay", i)}) for i, ay in enumerate(turkce_aylar(metin))],
+        "zaman": [(m.group(), {("zaman", m.start())}) for m in _ZAMAN_TR.finditer(tr_kucult(metin))],
+        "kod": [(m.group(), {("sayı", i) for i, (_, p) in enumerate(konumlu) if m.start() <= p < m.end()})
+                for m in _KOD_TR.finditer(metin)],
+    }
+
+
+def _kaynak_miktarlari(g: dict, turler) -> list:
+    out = []
+    for p in sorted(g):
+        gorulen = set()
+        for tur, belirtec, deger, konum in cince_miktarlar(g[p].get("ZH", ""), turler):
+            # Para dışındaki aynı değer ve tür, aynı grupta bir kez aranır.
+            anahtar = (tur, belirtec if deger == -1 else deger)
+            if tur == "para" or anahtar not in gorulen:
+                out.append((p, tur, belirtec, deger, konum))
+            gorulen.add(anahtar)
+    return out
+
+
+def _esdegerler(tur: str, belirtec: str, deger: int) -> list:
+    if tur == "para":
+        return [("para", deger)]
+    if tur == "rakam" and deger == -1:
+        return [("kod", belirtec)]
+    if tur == "tarih" and belirtec.endswith("月"):
+        return [("ay", deger), ("sayı", deger)]
+    if tur == "saat" and deger < 12:
+        return [("sayı", deger + 12), ("sayı", deger)]
+    esdegerler = [("sayı", deger)]
+    if tur == "sayi":
+        if belirtec.endswith("分钟"):
+            if deger in (15, 45):
+                esdegerler.append(("zaman", "çeyrek"))
+            if deger % 30 == 0:
+                esdegerler.extend([("zaman", "yarım"), ("zaman", "buçuk")])
+            if deger % 60 == 0:
+                esdegerler.append(("sayı", deger // 60))
+        elif belirtec.endswith("小时"):
+            esdegerler.append(("sayı", deger * 60))
+    return esdegerler
+
+
 def bulgular(no: int, turler=VARSAYILAN_TURLER) -> list:
     """[Bulgu]: ZH'deki sayisal miktar, TR penceresinde sayi olarak yok.
 
@@ -429,73 +481,31 @@ def bulgular(no: int, turler=VARSAYILAN_TURLER) -> list:
     g = gruplar(no, "tr")
     if not g:
         return []
-    ham = {p: x.get("TR", "") for p, x in g.items()}
-    genel = {p: Counter(turkce_sayi_listesi(t)) for p, t in ham.items()}
-    paralar = {p: Counter(turkce_para_listesi(t)) for p, t in ham.items()}
-    aylar = {p: Counter(turkce_aylar(t)) for p, t in ham.items()}
-    out = []
+    miktarlar = _kaynak_miktarlari(g, turler)
+    tr = {p: x.get("TR", "") for p, x in g.items()}
+    adaylar = {p: _tr_adaylari(t) for p, t in tr.items()} if miktarlar else {}
+    kullanilan = {p: set() for p in adaylar}
+    eksik = []
 
-    def tuket(kaynak, p, deger) -> bool:
-        for q in sorted((q for q in range(p - PENCERE, p + PENCERE + 1) if q in kaynak),
-                        key=lambda q: abs(q - p)):
-            if kaynak[q][deger] > 0:
-                kaynak[q][deger] -= 1
-                return True
+    def tuket(p, pencere, esdegerler):
+        for tur, deger in esdegerler:
+            for q in sorted(pencere, key=lambda q: abs(q - p)):
+                for bulunan, indisler in adaylar[q][tur]:
+                    if bulunan == deger and indisler.isdisjoint(kullanilan[q]):
+                        kullanilan[q].update(indisler)
+                        return True
         return False
 
-    for p in sorted(g):
-        zh = g[p].get("ZH", "")
-        if not zh or not ham[p]:
-            continue
+    # Para ve bileşik kodlar, yalın sayı aramasından önce kendi adayını alır.
+    for p, tur, belirtec, deger, konum in sorted(miktarlar, key=lambda x: x[1] != "para" and x[3] != -1):
         pen = [q for q in range(p - PENCERE, p + PENCERE + 1) if q in g]
-        ham_pen = " ".join(ham[q] for q in pen)
-        gorulen = set()
-        for tur, belirtec, deger, konum in cince_miktarlar(zh, tur_zh(turler)):
-            # Ayni grupta ayni deger tekrar ediyorsa (四个角落四份, 序列7及序列7) Turkce
-            # tekrarlamayabilir; para disinda yalniz ilki aranir.
-            if tur != "para" and (tur, deger) in gorulen:
-                continue
-            gorulen.add((tur, deger))
-            if tur == "rakam" and deger == -1:  # 2-049 gibi kod: yazimiyla ara
-                if belirtec in ham_pen:
-                    continue
-            elif tur == "para":
-                if tuket(paralar, p, deger):
-                    continue
-            elif tur == "tarih" and belirtec.endswith("月") and tuket(aylar, p, deger):
-                continue
-            elif tur == "saat" and deger < 12 and tuket(genel, p, deger + 12):
-                continue  # 五点 -> 17:00 (24 saatli yazim)
-            elif tuket(genel, p, deger):
-                continue
-            if tur == "sayi" and zaman_esdegeri(belirtec, deger, ham_pen,
-                                                set().union(*(set(genel[q]) for q in pen))):
-                continue
-            if tur not in turler:
-                continue
-            out.append(Bulgu(p, tur, belirtec, deger, _kisalt(zh, konum, konum + len(belirtec)),
-                             _tr_baglam(zh, ham[p], konum, tur), (pen[0], pen[-1])))
-    if "ters" in turler:
-        out += _ters(g, genel)
-    return out
-
-
-def tur_zh(turler):
-    return tuple(t for t in turler if t != "ters") or ("para",)
-
-
-def zaman_esdegeri(belirtec: str, deger: int, tr_pencere: str, sayilar: set) -> bool:
-    """30分钟 = yarim saat, 120分钟 = iki saat, 2小时 = 120 dakika: serbest ama dogru karsiliklar."""
-    t = tr_kucult(tr_pencere)
-    if belirtec.endswith("分钟"):
-        if deger in (15, 45) and "çeyrek" in t:
-            return True
-        if deger % 30 == 0 and ("yarım" in t or "buçuk" in t):
-            return True
-        return deger % 60 == 0 and deger // 60 in sayilar
-    if belirtec.endswith("小时"):
-        return deger * 60 in sayilar
-    return False
+        if not tuket(p, pen, _esdegerler(tur, belirtec, deger)):
+            zh = g[p]["ZH"]
+            eksik.append((p, konum, Bulgu(p, tur, belirtec, deger,
+                                         _kisalt(zh, konum, konum + len(belirtec)),
+                                         _tr_baglam(zh, tr[p], konum, tur), (pen[0], pen[-1]))))
+    out = [bulgu for _, _, bulgu in sorted(eksik, key=lambda x: x[:2])]
+    return out + _ters(g) if "ters" in turler else out
 
 
 def zh_degerler(zh: str) -> set:
@@ -527,7 +537,7 @@ def zh_degerler(zh: str) -> set:
     return out
 
 
-def _ters(g, genel) -> list:
+def _ters(g) -> list:
     """TR'de rakamla ya da para birimiyle yazilmis sayi, ZH penceresinde hic yok."""
     out = []
     zh_set = {p: zh_degerler(x.get("ZH", "")) for p, x in g.items()}

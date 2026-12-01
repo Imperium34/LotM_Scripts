@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Esrarın Hükümdarı · Telefon Okuru</title>
+  <link rel="stylesheet" href="/okur.css">
+  <script src="/okur.js" defer></script>
+</head>
+<body>
+  <header class="araclar" id="araclar" hidden>
+    <div class="araclar-ic">
+      <select id="bolum-sec" aria-label="Bölüm seç"></select>
+      <div class="yazi-ayari" role="group" aria-label="Yazı boyutu">
+        <button id="yazi-kucult" type="button" aria-label="Yazıyı küçült">A−</button>
+        <button id="yazi-buyut" type="button" aria-label="Yazıyı büyüt">A+</button>
+      </div>
+      <button id="duzenle" class="vurgu" type="button">Düzenle</button>
+    </div>
+    <p id="okur-durum" role="status"></p>
+    <progress id="ilerleme" max="1" value="0" aria-label="Okuma ilerlemesi"></progress>
+  </header>
+  <main>
+    <noscript>Telefon okuru için JavaScript gerekli.</noscript>
+    <p id="yukleme" class="yardim" role="status" hidden></p>
+    <section id="oturum" class="oturum" aria-labelledby="giris-baslik" hidden>
+      <p class="eser">Esrarın Hükümdarı</p>
+      <h1 id="giris-baslik">Telefon okuru</h1>
+      <form id="giris" method="post">
+        <label for="kod">Bilgisayarda görünen erişim kodu</label>
+        <input id="kod" type="password" autocomplete="off" autocapitalize="off" required>
+        <button class="ana dugme" type="submit">Okuru aç</button>
+        <p id="giris-durum" class="yardim" role="alert"></p>
+      </form>
+    </section>
+    <section id="okur" aria-labelledby="bolum-baslik" hidden>
+      <h1 id="bolum-baslik"></h1>
+      <section id="eski-taslak" class="kutulu" aria-labelledby="taslak-baslik" hidden>
+        <h2 id="taslak-baslik">Kaydedilmemiş taslak</h2>
+        <p>Taslağın bu sürümdeki yeri doğrulanamadı. Metni buradan kopyalayabilirsin.</p>
+        <textarea aria-label="Taslak metni" rows="4" readonly></textarea>
+        <button id="taslak-sil" type="button">Taslağı sil</button>
+      </section>
+      <article id="metin" aria-label="Bölüm metni"></article>
+      <nav class="bolum-gecis" aria-label="Bölüm geçişi">
+        <a id="onceki">← Önceki bölüm</a>
+        <a id="sonraki">Sonraki bölüm →</a>
+      </nav>
+    </section>
+  </main>
+  <template id="duzenleyici">
+    <form class="kutulu">
+      <textarea aria-label="Paragraf metni" rows="5" spellcheck="false"
+                autocorrect="off" autocapitalize="off" required></textarea>
+      <div class="editor-alt">
+        <button type="button" data-vazgec>Vazgeç</button>
+        <button class="ana" type="submit">Kaydet</button>
+      </div>
+      <p class="yardim" role="status"></p>
+      <button type="button" data-yenile hidden>Sayfayı yenile</button>
+    </form>
+  </template>
+</body>
+</html>

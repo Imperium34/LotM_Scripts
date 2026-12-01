@@ -55,3 +55,16 @@ def test_kapsar_kural_kodu_ve_genel_ilk_bolum():
     assert SH.kapsar("1345–1346 · replik M5 — Esir alan akran", 5) is False
     assert SH.kapsar("561–1366 · replik", 600) is True
     assert SH.kapsar("4.–6. Aşama · replik", 82, {4: (1166, 1351), 5: (1352, 1380), 6: (1381, 1394)}) is False
+
+
+def test_kapsar_cilt_ve_itibaren():
+    # 30 Kas: "Cilt 1" bolum 1 sayiliyordu, "95'ten itibaren" yalniz 95.
+    assert H.kapsar("Cilt 1 · herkes · gündelik konuşma", 109) is True
+    assert H.kapsar("Cilt 1 · herkes", 300) is False
+    assert H.kapsar("Cilt 2–4 · ekip, üstler", 300) is True
+    assert H.kapsar("Cilt 2–4 · ekip, üstler", 109) is False
+    assert H.kapsar("Cilt 5'ten itibaren · Soytarı Efendi", 1300) is True
+    assert H.kapsar("Cilt 5'ten itibaren · Soytarı Efendi", 300) is False
+    assert H.kapsar("95'ten itibaren · Klein, kulüp", 120) is True
+    assert H.kapsar("106'dan itibaren · iş sahibi", 105) is False
+    assert H.kapsar("Anlatı ve hitap · 122'den itibaren", 500) is True

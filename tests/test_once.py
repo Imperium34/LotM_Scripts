@@ -110,6 +110,36 @@ def test_hata_varsa_cikis_1(tmp_path, monkeypatch):
         d["rapor"] / "Ch_77" / "DURUM.md").read_text(encoding="utf-8")
 
 
+def test_kaynak_degisti_veya_silindiyse_sablon_yeniden_denetlenir(tmp_path, monkeypatch):
+    d = _kur(tmp_path, monkeypatch)
+    zh = tmp_path / "zh.txt"
+    zh.write_text("ilk kaynak")
+    monkeypatch.setattr(once.lotm, "KAYNAK_ZH", zh)
+    for yol in d["hazirlik"].glob("*.md"):
+        yol.touch()
+    cagrilar = []
+
+    def sahte_run(cmd, **kw):
+        if "hazirla" in cmd:
+            for yol in d["hazirlik"].glob("*.md"):
+                yol.touch()
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        cagrilar.append(cmd)
+        cikti = Path(cmd[cmd.index("--cikti") + 1])
+        cikti.write_text(f"_{len(cagrilar) - 1} HATA, 0 UYARI._\n")
+        return subprocess.CompletedProcess(cmd, int(len(cagrilar) > 1), "", "")
+
+    monkeypatch.setattr(once.subprocess, "run", sahte_run)
+    assert once.main(["77"]) == 0
+    assert once.main(["77"]) == 0
+    assert len(cagrilar) == 1
+    zh.write_text("yeni kaynak")
+    assert once.main(["77"]) == 1
+    zh.unlink()
+    assert once.main(["77"]) == 1
+    assert len(cagrilar) == 3
+
+
 def test_sadece_hazirlik_sablon_denetle_calistirmaz(tmp_path, monkeypatch, capsys):
     d = _kur(tmp_path, monkeypatch)
     cagrilar = []

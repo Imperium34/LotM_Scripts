@@ -58,8 +58,33 @@ DURAK = {"Toplu", "Harita", "Ahalisi", "Üyeler", "The", "Old", "Bay", "Bayan", 
          "Berg", "Wilson", "Lee", "Gustav", "Moretti", "Mitchell", "Simone", "Edwards", "Stanton"}
 
 
+# 30 Kas: "Cilt 1", "Cilt 2–4" bolum 1 / 2–4 sayiliyordu; "95'ten itibaren" yalniz 95.
+CILT = re.compile(r"Cilt\s*(\d)(?:\s*[–-]\s*(\d))?('\s*[dt][ae]n\s+itibaren)?")
+ITIBAREN = re.compile(r"(?<![\d.])(\d{1,4})'\s*[dt][ae]n\s+itibaren")
+SON_BOLUM = 9999
+
+
+def _cilt_sinirlari() -> dict:
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import lotm
+        return {n: (a, b) for n, _ad, a, b in lotm.CILTLER}
+    except Exception:
+        return {}
+
+
 def araliklar(metin: str) -> list:
     out = []
+    ciltler = None
+    for m in CILT.finditer(metin):
+        ciltler = ciltler if ciltler is not None else _cilt_sinirlari()
+        a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+        if a in ciltler and b in ciltler:
+            out.append((ciltler[a][0], SON_BOLUM if m.group(3) else ciltler[b][1]))
+    metin = CILT.sub(" ", metin)
+    for m in ITIBAREN.finditer(metin):
+        out.append((int(m.group(1)), SON_BOLUM))
+    metin = ITIBAREN.sub(" ", metin)
     for m in ARALIK.finditer(metin):
         if m.group(1):
             a, b = int(m.group(1)), int(m.group(2))

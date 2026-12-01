@@ -719,19 +719,21 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
     if cift_okuma and motor2:
         hedefler.append((klasor / f"cikti.{motor2}.md", motor2))
 
-    hata = False
     acik = {m.partition("=")[0] for m in getattr(a, "motor", [])}
     if otomatik:
+        basarisiz = []
         for c_yol, mt in hedefler:
             degisti = (("okuma" in acik and c_yol == cikti) or ("okuma2" in acik and c_yol != cikti)) \
                 and c_yol.exists() and motorlar.etiket_oku(c_yol) != mt
             if S.durum(girdi, c_yol) != "TAMAM" or degisti:
                 if not S.yurut(girdi, c_yol, a.model, a.sure, None, mt):
-                    hata = True
+                    basarisiz.append(c_yol.name)
+        if basarisiz:
+            return 1, f"HATA: okuma çalışmadı ({', '.join(basarisiz)})"
 
     if not all(S.durum(girdi, c_yol) == "TAMAM" for c_yol, _ in hedefler):
         durumlar = ", ".join(f"{c.name}:{S.durum(girdi, c)}" for c, _ in hedefler)
-        return (1 if hata else 0), f"okuma bekliyor ({durumlar})"
+        return 0, f"okuma bekliyor ({durumlar})"
 
     # Okuma bitti; ZH kontrol gerekiyorsa kur / yurut.
     listeler = []
@@ -757,10 +759,10 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
                 degisti = "zh" in acik and zh_cikti.exists() and motorlar.etiket_oku(zh_cikti) != zh_motor
                 if S.durum(zh_girdi, zh_cikti) != "TAMAM" or degisti:
                     if not S.yurut(zh_girdi, zh_cikti, a.model, a.sure, None, zh_motor):
-                        hata = True
+                        return 1, "HATA: ZH kontrolü çalışmadı"
             zh_not = f"zh {S.durum(zh_girdi, zh_cikti)}"
 
-    return (1 if hata else 0), f"okuma TAMAM ({len(bulgular)} aday, {len(sadakat)} SADAKAT?) · {zh_not}"
+    return 0, f"okuma TAMAM ({len(bulgular)} aday, {len(sadakat)} SADAKAT?) · {zh_not}"
 
 
 # ------------------------------------------------------------------ tek inceleme.md kurma
@@ -1057,7 +1059,7 @@ def paralel_kos(nolar: list[int], a, argv: list[str]) -> tuple[int, dict[int, tu
                     if sinir == 1 and len(kosan) == 0:
                         time.sleep(60)
                     continue
-                sonuc[no] = (p.returncode, kisa)
+                sonuc[no] = (p.returncode if p.returncode >= 0 else 128 - p.returncode, kisa)
                 print(f"  {time.strftime('%H:%M:%S')} bitti   {no} ({(time.time() - bas) / 60:.1f} dk): {kisa}",
                       flush=True)
     except KeyboardInterrupt:
@@ -1174,6 +1176,7 @@ def main(argv=None) -> int:
 
     # Otomatik kipte motor araclari kontrolu
     otomatik = a.otomatik
+    motor_yok = False
     if otomatik:
         gereken = {motorlar.motor_sec("okuma", motor_secimleri)}
         if cift_okuma:
@@ -1183,6 +1186,7 @@ def main(argv=None) -> int:
         if "claude" in gereken and not shutil.which(motorlar.claude_komutu(None)[0]):
             print(f"YOK: '{motorlar.claude_komutu(None)[0]}' komutu bulunamadi; yalniz girdiler hazirlaniyor.")
             otomatik = False
+            motor_yok = True
 
     if len(nolar) > 1 and a.paralel > 1 and otomatik:
         kod, ozet_map, kota = paralel_kos(nolar, a, argv if argv is not None else sys.argv[1:])
@@ -1201,12 +1205,16 @@ def main(argv=None) -> int:
             ozetler.append(f"{no:4}  {kisa}")
             print(f"  {kisa}", flush=True)
 
-    inc_kod, inc_ozet = birlesik_inceleme_kur(
-        nolar, etiket, zh_kontrol, cift_okuma, motor_secimleri,
-        kuru=a.kuru, kesin_yok=a.kesin_yok or S.KESIN_YOK,
-        yeniden=a.yeniden or a.bastan, anlik=anlik,
-    )
-    kod = max(kod, inc_kod)
+    if motor_yok:
+        kod = max(kod, 1)
+    if kod:
+        inc_ozet = "inceleme bekliyor: başarısız geçişleri yeniden çalıştırın"
+    else:
+        kod, inc_ozet = birlesik_inceleme_kur(
+            nolar, etiket, zh_kontrol, cift_okuma, motor_secimleri,
+            kuru=a.kuru, kesin_yok=a.kesin_yok or S.KESIN_YOK,
+            yeniden=a.yeniden or a.bastan, anlik=anlik,
+        )
 
     rapor = (
         f"# Okuma ({etiket}, {time.strftime('%Y-%m-%d %H:%M')})\n\n"

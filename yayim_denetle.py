@@ -526,7 +526,7 @@ def denetle(kayitlar, bolumler, cumle_ici_yuksek=False, maske=()) -> Bulgular:
                 )
 
         for k in kayitlar:
-            if k.en_desen:
+            if k.en_desen and k.en in metin:
                 me = k.en_desen.search(metin)
                 if me:
                     sizinti.append((no, dosya, k, baglam(metin, me.start(), me.end())))

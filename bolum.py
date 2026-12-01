@@ -35,6 +35,7 @@ Kullanim:
 """
 
 import argparse
+import functools
 import math
 import re
 import shutil
@@ -55,10 +56,14 @@ KAYNAKLAR = {
 _onbellek = {}
 
 
-def getir(kaynak, no):
+def kaynagi_getir(kaynak):
     if kaynak not in _onbellek:
         _onbellek[kaynak] = lotm.bolum_sozlugu(KAYNAKLAR[kaynak][1]())
-    return _onbellek[kaynak].get(no)
+    return _onbellek[kaynak]
+
+
+def getir(kaynak, no):
+    return kaynagi_getir(kaynak).get(no)
 
 
 def baslik_metni(kaynak, b):
@@ -181,11 +186,10 @@ def paragraflar(metin, baslik_deseni=None) -> list:
     metinde her paragraf tek satirdir ve arada bos satir yoktur. Once bos
     satira gore denenir, tek blok cikarsa satir satir bolunur.
 
-    baslik_deseni verilirse bolum basligi paragraflari atilir. Bu SART:
-    lotm_splitter.py'nin clean_html'i EPUB'daki basligi hem baslik ogesinden
-    hem govde metninden aldigi icin Ingilizce tarafta bolum adi IKI KEZ gecer;
-    Cince tarafta ise _ayir govdeye 第…章 satirini dahil eder. Temizlenmezse
-    hizalayici bastan yanlis bir sabit ofsetle basliyor.
+    baslik_deseni verilirse bolum basligi paragraflari atilir. Eski Ingilizce
+    cilt dosyalarinda EPUB'un <title> ve govde basliklari bir arada olabilir.
+    Cince tarafta _ayir govdeye 第…章 satirini dahil eder. Bu satirlar
+    temizlenmezse hizalayici bastan yanlis bir sabit ofsetle basliyor.
     """
     bloklar = [b.strip() for b in re.split(r"\n\s*\n", metin) if b.strip()]
     if len(bloklar) <= 1:
@@ -360,6 +364,16 @@ def hizala(a, b, capalar=None) -> list:
         i, j = pi, pj
     yol.reverse()
     return yol
+
+
+@functools.lru_cache(maxsize=8)
+def _capali_hizala(a: tuple, b: tuple):
+    return hizala(a, b, set(_capa.capa_bul(a, b, _CAPA_SOZLUGU)))
+
+
+def capali_hizala(a, b):
+    """Aynı metin ve çapalarla çalışan denetimler hizalamayı paylaşır."""
+    return _capali_hizala(tuple(a), tuple(b))
 
 
 # --------------------------------------------------------- cikti

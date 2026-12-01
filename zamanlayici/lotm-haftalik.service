@@ -5,7 +5,10 @@ Description=LotM haftalik zincir okumasi (calistir.sh hepsi --otomatik)
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/Projects/LotM/Scripts
+# %Y bağlantının hedefindeki birim dosyasının dizinidir.
+WorkingDirectory=%Y
 # claude ~/.local/bin'de; systemd kullanici oturumunun PATH'i onu bilmez.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/bash -c './calistir.sh hepsi --otomatik >> Reports/haftalik/zamanlayici.log 2>&1'
+Environment=LOTM_HEPSI_KATI=1
+ExecStartPre=/usr/bin/mkdir -p ../Reports/haftalik
+ExecStart=/bin/bash -c 'cd .. && exec ./calistir.sh hepsi --otomatik >> Reports/haftalik/zamanlayici.log 2>&1'

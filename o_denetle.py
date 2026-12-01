@@ -67,11 +67,12 @@ def bulgular(no: int) -> list:
 bolum_listesi = lotm.bolum_listesi  # 63, 55-64, 55,58,60-64
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
         print(__doc__)
         return 1
-    nolar = bolum_listesi(sys.argv[1])
+    nolar = bolum_listesi(argv[0])
     sayilar = []
     for no in nolar:
         b = bulgular(no)

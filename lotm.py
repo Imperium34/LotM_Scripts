@@ -1504,11 +1504,11 @@ class Sozluk:
             if any(
                 q_tr in tr_kucult(b) for b in [t.tr, *t.arama_adi, *t.eski_karsiliklar]
             )
-            or q_en in en_kucult(t.en)
+            or any(q_en in en_kucult(ad) for ad in (t.en, *t.arama_adaylari()))
             or sorgu in (t.zh or "")
         ]
 
-    def yaz(self, hedef=None, duzeltici=None, dogrulayici=None) -> str:
+    def yaz(self, hedef=None, duzeltici=None, dogrulayici=None, *, degistirmeden_once=None) -> str:
         """
         Ham agaci geri yazar (atomik_yaz ile) ve yazilan metni doner.
         Yalnizca bicim_koru=True ile yuklendiyse calisir -- PyYAML'in dump'i
@@ -1539,7 +1539,7 @@ class Sozluk:
             hata = dogrulayici(metin)
             if hata:
                 raise YazmaReddedildi(hata)
-        atomik_yaz(hedef or self._yol, metin)
+        atomik_yaz(hedef or self._yol, metin, degistirmeden_once=degistirmeden_once)
         return metin
 
 

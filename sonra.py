@@ -2016,6 +2016,7 @@ def main(argv=None) -> int:
         return 0
 
     otomatik = None if a.otomatik is None else (a.otomatik or list(MODEL_ADIMLARI) + ["donem", "ses_ayari"])
+    a.sadece_girdi = False
     cift = cift_acik(a.cift_sadakat, a.tek_sadakat, otomatik, CIFT)
     cift_okuma = cift_acik(a.cift_okuma, a.tek_okuma, otomatik, CIFT_OKUMA)
     donem_etkin = donem_acik(a.donem, a.donem_yok, a.otomatik)
@@ -2039,6 +2040,7 @@ def main(argv=None) -> int:
             print("  fish: fish_add_path ~/.local/bin")
             print("  ya da LOTM_CLAUDE ile baska bir komut verin. Simdilik yalniz girdiler hazirlaniyor.")
             otomatik = None
+            a.sadece_girdi = True
             cift = cift_acik(a.cift_sadakat, a.tek_sadakat, otomatik, CIFT)
             cift_okuma = cift_acik(a.cift_okuma, a.tek_okuma, otomatik, CIFT_OKUMA)
     ayar = dict(otomatik=otomatik, motor_secimleri=motor_secimleri,
@@ -2211,7 +2213,7 @@ def paralel_kos(nolar: list, a, argv: list) -> int:
                     if sinir == 1 and len(kosan) == 0:
                         time.sleep(60)
                     continue
-                sonuc[no] = (p.returncode, kisa)
+                sonuc[no] = (p.returncode if p.returncode >= 0 else 128 - p.returncode, kisa)
                 print(f"  {time.strftime('%H:%M:%S')} bitti   {no} ({(time.time() - bas) / 60:.0f} dk): {kisa}",
                       flush=True)
     except KeyboardInterrupt:
@@ -2259,7 +2261,8 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
         print(f"  isledikten sonra: ./calistir.sh sonra {no} --kararlar")
         print(f"  hatti bastan kurmak icin: ./calistir.sh sonra {no} --bastan")
         return 0, "donuk: kesin duzeltmeler uygulanmis, kararlar bekliyor (5_inceleme.md)"
-    if a.kuru and isaret.exists() and (b.klasor / "5_birlestir_cikti.md").exists():
+    sadece_girdi = getattr(a, "sadece_girdi", False)
+    if a.kuru and not sadece_girdi and isaret.exists() and (b.klasor / "5_birlestir_cikti.md").exists():
         son = b.son_adim(True, a.kesin_yok or KESIN_YOK)
         print(son)
         return int(son.startswith("HATA:")), son
@@ -2326,15 +2329,17 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
             sonuc[adim] = ciftler
     finally:
         cagrilar.kapat()
-    hata_var = bool(basarisiz_ciktilar)
+    hata_var = bool(basarisiz_ciktilar) or sadece_girdi
     if "duzeltme" in sonuc and "duzeltme" not in notlar:
         notlar["duzeltme"] = b.duzeltme_farki()
 
     son = None
-    if sonuc["birlestir"] and durum(*sonuc["birlestir"][0]) == "TAMAM":
-        son = b.son_adim(a.kuru, a.kesin_yok or KESIN_YOK, anlik=anlik)
-        if son.startswith("HATA:"):
-            hata_var = True
+    if sonuc["birlestir"] and not sadece_girdi:
+        girdi, cikti = sonuc["birlestir"][0]
+        if cikti not in basarisiz_ciktilar and durum(girdi, cikti) == "TAMAM":
+            son = b.son_adim(a.kuru, a.kesin_yok or KESIN_YOK, anlik=anlik)
+            if son.startswith("HATA:"):
+                hata_var = True
 
     # --- rapor
     ozet = b.zincir_ozeti()
@@ -2348,7 +2353,7 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
         for girdi, cikti in sonuc[adim]:
             mt = motorlar.etiket_oku(cikti)
             ek = f"  ({mt})" if mt != "claude" else ""
-            d = durum(girdi, cikti)
+            d = "HATA" if cikti in basarisiz_ciktilar else durum(girdi, cikti)
             sayac[d] = sayac.get(d, 0) + 1
             satirlar.append(f"{d:9} {adim:9} {girdi.name}  ->  {cikti.name}{ek}")
         if notlar.get(adim):

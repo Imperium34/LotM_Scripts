@@ -4,6 +4,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import inceleme_sunucu as I  # noqa: E402
@@ -56,6 +58,7 @@ def _kok(tmp_path, nolar):
 def test_uygula_sonraki_bolume_gecer_kuyruk_bitince_kapanir(tmp_path, monkeypatch):
     import json
     import threading
+    import urllib.error
     import urllib.request
     from http.server import ThreadingHTTPServer
     kok, rapor = _kok(tmp_path, [7, 8])
@@ -79,18 +82,37 @@ def test_uygula_sonraki_bolume_gecer_kuyruk_bitince_kapanir(tmp_path, monkeypatc
     threading.Thread(target=sunucu.serve_forever, daemon=True).start()
     adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
 
-    def post(yol):
-        r = urllib.request.Request(adres + yol, data=b"{}", headers={"Content-Type": "application/json"})
+    def post(yol, gorunum, **govde):
+        govde.update(dosya=gorunum["dosya"], surum=gorunum["surum"])
+        r = urllib.request.Request(adres + yol, data=json.dumps(govde).encode(),
+                                   headers={"Content-Type": "application/json"})
         return json.loads(urllib.request.urlopen(r, timeout=60).read())
 
     d = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
     assert d["bolum"] == 7 and d["kuyruk"] == [8] and d["isaretsiz"] == 1 and d["uygulanabilir"]
-    d = post("/api/uygula")
+    onceki = d
+    d = post("/api/uygula", d)
     assert d.get("bolum") == 8 and "1 karar uygulandi" in d["sonuc"], d
     assert "gıcırdayarak" in (kok / "Imperium34.github.io/_chapters/0007.md").read_text(encoding="utf-8")
     assert kip.islenmis(7) and not kip.islenmis(8)
     assert list((tmp_path / "yedek").rglob("0007.md"))  # --kararlar oncesi yedek
-    d = post("/api/uygula")
+    eski = kip.yol(8).read_bytes()
+    with pytest.raises(urllib.error.HTTPError) as e:
+        post("/api/madde", onceki, k=1, kabul=False, ret=True, hep=False)
+    assert e.value.code == 409
+    with pytest.raises(urllib.error.HTTPError) as e:
+        post("/api/uygula", onceki)
+    assert e.value.code == 409
+    assert kip.yol(8).read_bytes() == eski and not kip.islenmis(8)
+
+    # Aynı bölümün diskteki düzeltmesi de eski sekmeden ezilemez.
+    kip.yol(8).write_bytes(eski + b"\n")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        post("/api/uygula", d)
+    assert e.value.code == 409
+    assert not kip.islenmis(8)
+    d = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
+    d = post("/api/uygula", d)
     assert d["bitti"] and len(d["uygulananlar"]) == 2
     assert kapandi.wait(5)
     assert kip.hazirlar(6) == []
@@ -190,10 +212,12 @@ def test_celiskili_post_ve_bitti_sonrasi_cift_uygula_reddedilir(tmp_path, monkey
     threading.Thread(target=sunucu.serve_forever, daemon=True).start()
     adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
     try:
+        g = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
+        surum = {alan: g[alan] for alan in ("dosya", "surum")}
         # kabul+ret ayni anda 400 donmeli
         req = urllib.request.Request(
             adres + "/api/madde",
-            data=json.dumps({"k": 1, "kabul": True, "ret": True, "hep": False}).encode(),
+            data=json.dumps(dict(surum, k=1, kabul=True, ret=True, hep=False)).encode(),
             headers={"Content-Type": "application/json"},
         )
         try:
@@ -203,7 +227,8 @@ def test_celiskili_post_ve_bitti_sonrasi_cift_uygula_reddedilir(tmp_path, monkey
             assert e.code == 400
 
         # Ilk uygula bitirir; ikinci uygula kip.uygula'yi yeniden cagirmaz
-        req_u = urllib.request.Request(adres + "/api/uygula", data=b"{}", headers={"Content-Type": "application/json"})
+        req_u = urllib.request.Request(adres + "/api/uygula", data=json.dumps(surum).encode(),
+                                       headers={"Content-Type": "application/json"})
         d1 = json.loads(urllib.request.urlopen(req_u, timeout=30).read())
         assert d1["bitti"] and len(d1["uygulananlar"]) == 1
         monkeypatch.setattr(kip, "uygula", lambda no: (_ for _ in ()).throw(AssertionError("yeniden cagrilmamali")))

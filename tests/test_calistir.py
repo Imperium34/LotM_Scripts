@@ -244,3 +244,95 @@ def test_otomatik_zincir_hatasinda_duzeltmeler_baslamaz(depo_tam, betikler, pyth
     assert sonuc.returncode == 1
     assert _tablo(sonuc.cikti)["tarama"][:2] == ("HATA", "7")
     assert not isaret.exists()
+
+
+def test_zincir_basarisiz_veya_bos_taramadan_etiketlemez(depo_tam, betikler, python_stub):
+    rapor = betikler / "Reports"
+    rapor.mkdir()
+    eski_tsv = rapor / "rapor.tsv"
+    eski_tsv.write_text("terim\tguven\tbolum\nClown\tyok\t\n")
+    sozluk = depo_tam / "Imperium34.github.io/_data/sozluk.yml"
+    once = sozluk.read_bytes()
+    yol = f"{python_stub}{os.pathsep}{os.environ['PATH']}"
+    basarisiz = _calistir(betikler, depo_tam, "hepsi", ortam={"PATH": yol})
+    assert _tablo(basarisiz.cikti)["etiket"][:2] == ("ATLANDI", "1")
+    for dosya in (depo_tam / "Source/LotM_Volumes").glob("*.txt"):
+        dosya.unlink()
+    bos = _calistir(betikler, depo_tam, "hepsi")
+    assert _tablo(bos.cikti)["tarama"][:2] == ("HATA", "2")
+    assert _tablo(bos.cikti)["etiket"][:2] == ("ATLANDI", "1")
+    assert sozluk.read_bytes() == once
+    assert "Clown\tyok" in eski_tsv.read_text()
+    assert not list(rapor.glob("sozluk-*.yedek.yml"))
+
+
+def test_otomatik_kuru_tum_zincire_gecer(depo_tam, betikler):
+    (betikler / "zincir_oku.py").write_text("import sys\nassert '--kuru' in sys.argv\n")
+    sozluk = depo_tam / "Imperium34.github.io/_data/sozluk.yml"
+    once = sozluk.read_bytes()
+    sonuc = _calistir(betikler, depo_tam, "hepsi", "--otomatik", "--kuru")
+    assert sonuc.returncode == 0
+    assert _tablo(sonuc.cikti)["tarama"][:2] == ("tamam", "0")
+    assert _tablo(sonuc.cikti)["etiket"][:2] == ("ATLANDI", "1")
+    assert sozluk.read_bytes() == once
+    assert not (betikler / "Reports/son").exists()
+    assert list((betikler / "Reports/haftalik/kuru").glob("*_zincir.txt"))
+
+
+def test_kati_bozuk_kural_dosyasini_bulgu_saymaz(depo_tam, betikler):
+    (betikler / "lint/lint-kurallari.yml").write_text("kural: [\n")
+    sonuc = _calistir(betikler, depo_tam, "hepsi", ortam={"LOTM_HEPSI_KATI": "1"})
+    assert sonuc.returncode == 1
+    t = _tablo(sonuc.cikti)
+    assert t["lint"][:2] == ("HATA", "2") and t["lint"][3] == "-"
+    assert t["denetim"][:2] == ("HATA", "2")
+
+
+def test_durum_depo_yokken_de_yazmadan_hazirligi_gosterir(tmp_path, betikler):
+    sonuc = _calistir(betikler, tmp_path / "olmayan-proje", "durum", "61")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "şablon bekliyor" in sonuc.cikti
+    assert "Sıradaki  ./calistir.sh once 61" in sonuc.cikti
+    assert not (betikler / "Reports").exists()
+
+
+def test_durum_numarasiz_acik_incelemeyi_bulur_ve_denetimi_atlar(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    rapor = tmp_path / "sonra"
+    for no, yil, kabul in [(1, 2000, "x"), (2, 2099, "x"), (3, 2000, " "), (4, 2099, " ")]:
+        (bolumler / f"{no:04d}.md").write_text(
+            f"---\ndate: {yil}-01-01 20:00:00 +0300\n---\n\nMetin.\n", encoding="utf-8")
+        klasor = rapor / f"Ch_{no}"
+        klasor.mkdir(parents=True)
+        (klasor / "5_inceleme.md").write_text(
+            f"## 1. İnceleme\n### K1 · ¶1 · ÖNERİ · TEST\n[{kabul}] kabul [ ] ret [ ] hep\n",
+            encoding="utf-8")
+    (rapor / "Ch_2/5_kararlar.json").write_text("{}", encoding="utf-8")
+    ortam = {"LOTM_SONRA_RAPOR": str(rapor)}
+
+    sonuc = _calistir(betikler, kok, "durum", ortam=ortam)
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "# Bölüm 3\n" in sonuc.cikti
+    assert "1 işaretsiz madde" in sonuc.cikti
+    assert "Sıradaki  ./calistir.sh incele 3" in sonuc.cikti
+    assert "denetim raporu" not in sonuc.cikti
+    assert not (betikler / "Reports").exists()
+
+    sonuc = _calistir(betikler, kok, "durum", "2", ortam=ortam)
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "Sıradaki  ./calistir.sh bolum 2" in sonuc.cikti
+
+
+def test_durum_numarasiz_ilk_eksik_ceviriyi_bulur(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    (bolumler / "0001.md").write_text("---\ndate: 2000-01-01\n---\n\nMetin.\n", encoding="utf-8")
+    (bolumler / "0003.md").write_text("Metin.\n", encoding="utf-8")
+
+    sonuc = _calistir(betikler, kok, "durum")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "# Bölüm 2\n" in sonuc.cikti
+    assert "Sıradaki  ./calistir.sh once 2" in sonuc.cikti

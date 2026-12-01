@@ -64,7 +64,7 @@ def modul_yukle(yol):
     return m
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cezalar", default="400,500,600,700")
     ap.add_argument("--degisken", default="_ETIKET_CEZASI")
@@ -76,7 +76,11 @@ def main():
     g.add_argument("--terim-capasiz", dest="terim", action="store_const", const=False,
                    help="sozluk terimi capalarini zorla KAPAT")
     # Varsayilan: capa.TERIM_CAPALARI -- yani uretimde kullanilan ayar olculur.
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    try:
+        istek = set(lotm.bolum_listesi(a.bolumler)) if a.bolumler is not None else None
+    except ValueError as e:
+        ap.error(str(e))
 
     B = modul_yukle(a.modul)
     if not hasattr(B, a.degisken):
@@ -95,10 +99,13 @@ def main():
     sozluk = _capa.sozluk_yukle()
     k_hepsi = lotm.bolum_sozlugu(lotm.bolumler_zh())
     h_hepsi = lotm.bolum_sozlugu(lotm.bolumler_tr())
-    ortak = sorted(set(k_hepsi) & set(h_hepsi))
-    if a.bolumler:
-        istek = {int(x) for x in a.bolumler.split(",")}
-        ortak = [n for n in ortak if n in istek]
+    ortak_kume = k_hepsi.keys() & h_hepsi.keys()
+    if istek is not None:
+        ortak_kume &= istek
+    if not ortak_kume:
+        ap.error("seçimde ortak ZH/TR bölümü yok")
+    ortak = sorted(ortak_kume)
+    dogrulanmis = {vaka for vaka in DOGRULANMIS if vaka[0] in ortak_kume}
 
     def paragraflar():
         return {
@@ -138,10 +145,11 @@ def main():
                 for v in yerler.values():
                     for zh, _t, _y in v:
                         kalan.add((no, zh))
-            hala = sum(1 for vaka in DOGRULANMIS if vaka in kalan)
+            hala = len(dogrulanmis & kalan)
+            vaka_ozeti = f"{hala}/{len(dogrulanmis)}" if dogrulanmis else "—"
             print(f"{deger:>7}{s['yer']:>10}{s['grup']:>8}{s['tek']:>6}"
-                  f"{s['coklu']:>7}{s['grup'] / max(1, len(ortak)):>10.1f}"
-                  f"{hala:>8}/{len(DOGRULANMIS)}")
+                  f"{s['coklu']:>7}{s['grup'] / len(ortak):>10.1f}"
+                  f"{vaka_ozeti:>13}")
     finally:
         setattr(B, a.degisken, ilk)
 

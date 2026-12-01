@@ -30,6 +30,7 @@ satirlarini sonra.py'nin paralel ebeveyni kosu.log'da arar: degistirmeyin.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -57,8 +58,8 @@ def claude_komutu(
     model: str | None, araclar: list | None = None, efor: str | None = None
 ) -> list:
     komut = _komut_bol("LOTM_CLAUDE", "claude -p --output-format text")
-    model = model or os.environ.get("LOTM_MODEL", VARSAYILAN_MODEL)
-    efor = os.environ.get("LOTM_EFOR", VARSAYILAN_EFOR) if efor is None else efor
+    model, varsayilan_efor = model_ve_efor("claude", model)
+    efor = varsayilan_efor if efor is None else efor
     if model:
         komut += ["--model", model]
     if efor:
@@ -174,8 +175,7 @@ def motor_sec(adim: str, secimler: dict | None = None) -> str:
 
 def codex_komutu(son_mesaj: Path) -> list:
     komut = _komut_bol("LOTM_CODEX", "codex exec --ephemeral")
-    efor = os.environ.get("LOTM_CODEX_EFOR", CODEX_EFOR)
-    model = os.environ.get("LOTM_CODEX_MODEL", CODEX_MODEL)
+    model, efor = model_ve_efor("codex")
     komut += [
         "-",
         "--output-last-message",
@@ -190,20 +190,41 @@ def codex_komutu(son_mesaj: Path) -> list:
     return komut
 
 
-def agy_komutu(girdi_dosyasi: Path) -> list:
+def agy_komutu(girdi_dosyasi: Path, dosya_okur: bool = False, ayarlar: dict | None = None) -> list:
     komut = _komut_bol(*MOTOR_KOMUTU["antigravity"])
-    efor = os.environ.get("LOTM_AGY_EFOR", AGY_EFOR)
-    model = os.environ.get("LOTM_AGY_MODEL", AGY_MODEL)
+    if ayarlar:  # 1 Ara: --settings yalniz bu oturum icin, kaydedilmez (izin kurallari)
+        komut += ["--settings", json.dumps(ayarlar, ensure_ascii=False)]
+    model, efor = model_ve_efor("antigravity")
     if efor:
         komut += ["--effort", efor]
     if model:
         komut += ["--model", model]
-    istem = (
-        f"{girdi_dosyasi} dosyasını baştan sona eksiksiz oku (uzunsa parça parça) ve "
-        "içindeki görevi yap. Cevap olarak yalnız görevin istediği çıktıyı yaz; "
-        "dosyayı okuduğunu anlatma, başka dosya açma, hiçbir şeyi değiştirme."
-    )
+    if dosya_okur:  # sablon: gorev baska yerel dosyalari okumayi gerektirir (30 Kas)
+        izinli = ((ayarlar or {}).get("permissions") or {}).get("allow") or []
+        komut_izinli = any(str(i).startswith("command(") for i in izinli)
+        komut_kurali = ("yalnız görevin izin verdiği komutları çalıştır" if komut_izinli
+                        else "kabuk komutu çalıştırma")
+        istem = (
+            f"{girdi_dosyasi} dosyasını baştan sona eksiksiz oku (uzunsa parça parça) ve "
+            "içindeki görevi yap. Görevin saydığı dosyaları dosya okuma aracıyla okuyabilirsin; "
+            f"{komut_kurali}, hiçbir dosyayı yazma ya da değiştirme. Cevap olarak yalnız görevin istediği çıktıyı yaz."
+        )
+    else:
+        istem = (
+            f"{girdi_dosyasi} dosyasını baştan sona eksiksiz oku (uzunsa parça parça) ve "
+            "içindeki görevi yap. Cevap olarak yalnız görevin istediği çıktıyı yaz; "
+            "dosyayı okuduğunu anlatma, başka dosya açma, hiçbir şeyi değiştirme."
+        )
     return komut + [f"-p={istem}"]
+
+
+def model_ve_efor(motor: str, model: str | None = None) -> tuple[str, str]:
+    if motor == "claude":
+        return (model or os.environ.get("LOTM_MODEL", VARSAYILAN_MODEL),
+                os.environ.get("LOTM_EFOR", VARSAYILAN_EFOR))
+    if motor == "codex":
+        return os.environ.get("LOTM_CODEX_MODEL", CODEX_MODEL), os.environ.get("LOTM_CODEX_EFOR", CODEX_EFOR)
+    return os.environ.get("LOTM_AGY_MODEL", AGY_MODEL), os.environ.get("LOTM_AGY_EFOR", AGY_EFOR)
 
 
 # Arac gerektirmeyen gecislere eklenen not (8 Kas; sonra.yurut ekler). Codex
@@ -252,6 +273,8 @@ def calistir(
     gecici: Path | None = None,
     kota: dict | None = None,
     oturum: str | None = None,
+    agy_dosya_okur: bool = False,
+    agy_ayarlar: dict | None = None,
 ) -> Sonuc:
     """Taze bir oturum. model, ek_argumanlar ve oturum yalniz claude icindir.
 
@@ -294,7 +317,7 @@ def calistir(
             agy_girdi.write_text(metin, encoding="utf-8")
             try:
                 p = subprocess.run(
-                    agy_komutu(agy_girdi.resolve()),
+                    agy_komutu(agy_girdi.resolve(), dosya_okur=agy_dosya_okur, ayarlar=agy_ayarlar),
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,

@@ -237,8 +237,18 @@ def test_tur_filtresi(monkeypatch):
     assert {x.tur for x in S.bulgular(5, ("tarih",))} == {"tarih"}
 
 
-def test_tr_olmayan_grup_atlanir(monkeypatch):
+def test_tr_olmayan_grupta_eksik_sayi_bildirilir(monkeypatch):
     _grup(monkeypatch, [("他花了7便士。", "")])
+    assert [(b.p, b.tur, b.deger, b.tr) for b in S.bulgular(5)] == [(1, "para", 7, "(TR yok)")]
+    _grup(monkeypatch, [("他花了7便士。", ""), ("", "Yedi peni harcadı.")])
+    assert S.bulgular(5) == []
+
+
+@pytest.mark.parametrize("zh", ["他花了7便士。现在是序列7。", "现在是序列7。他花了7便士。"])
+def test_tek_turkce_sayi_hem_para_hem_mertebe_olmaz(monkeypatch, zh):
+    _grup(monkeypatch, [(zh, "Yedi peni harcadı.")])
+    assert [(b.tur, b.deger) for b in S.bulgular(5)] == [("sira", 7)]
+    _grup(monkeypatch, [(zh, "Mertebe 7. Yedi peni harcadı.")])
     assert S.bulgular(5) == []
 
 

@@ -37,6 +37,7 @@ import argparse
 import re
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 import lotm
 
@@ -323,12 +324,19 @@ def main():
     ap.add_argument("--rapor", default="rapor.tsv")
     ap.add_argument("--cikti", default="sozluk_etiketli.yml")
     ap.add_argument("--yerinde", action="store_true", help="dosyanin uzerine yaz")
+    ap.add_argument("--sozluk-anlik", type=Path, help="taramanın okuduğu sözlük kopyası")
     args = ap.parse_args()
 
     rapor = rapor_oku(args.rapor)
 
+    sozluk_yolu = Path(args.sozluk or lotm.SOZLUK_YOLU)
+    anlik_bayt = None
     try:
-        sozluk = lotm.sozluk_yukle(args.sozluk, bicim_koru=True)
+        if args.yerinde:
+            anlik_bayt = sozluk_yolu.read_bytes()
+            if args.sozluk_anlik and anlik_bayt != args.sozluk_anlik.read_bytes():
+                sys.exit("HATA: Sözlük taramadan sonra değişti. Önce yeniden tarayın.")
+        sozluk = lotm.sozluk_yukle(sozluk_yolu, bicim_koru=True)
     except (FileNotFoundError, OSError) as e:
         sys.exit(f"HATA: {e}")
 
@@ -516,13 +524,18 @@ def main():
             del girdi["kanon_durumu"]
             sayac["kanon_durumu_kaldirildi"] += 1
 
-    hedef = args.sozluk if args.yerinde else args.cikti
+    hedef = sozluk_yolu if args.yerinde else args.cikti
+
+    def girdi_degisikligini_dogrula():
+        if lotm.dosya_anlik(sozluk_yolu) != anlik_bayt:
+            raise lotm.YazmaReddedildi("sözlük etiketleme sırasında değişti; yeniden tarayın")
 
     try:
         sozluk.yaz(
             hedef,
             duzeltici=bosluk_duzelt,
             dogrulayici=lambda metin: dogrula(metin, len(sozluk.veri)),
+            degistirmeden_once=girdi_degisikligini_dogrula if args.yerinde else None,
         )
     except lotm.YazmaReddedildi as e:
         sys.exit(f"HATA: {e}\nHicbir sey yazilmadi ({hedef} dokunulmadi).")

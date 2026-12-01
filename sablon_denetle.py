@@ -367,6 +367,13 @@ class Kaynaklar:
         self._metin_kucuk = {ad: tr_kucult(m) for ad, m in self.metinler.items()}
 
 
+def onceki_sablonlar(no: int, klasor: Path):
+    for yol in sorted(klasor.glob("Ch_*.md")):
+        m = re.fullmatch(r"Ch_(\d+)\.md", yol.name)
+        if m and int(m.group(1)) < no:
+            yield int(m.group(1)), yol
+
+
 def yukle(no: int, sablon_klasoru: Path = SABLONLAR) -> Kaynaklar:
     sozluk = lotm.sozluk_yukle(kelimeler=True)
     salahiyetler = lotm.salahiyetler_yukle()
@@ -375,11 +382,9 @@ def yukle(no: int, sablon_klasoru: Path = SABLONLAR) -> Kaynaklar:
         if Path(yol).exists():
             metinler[Path(yol).name] = lotm.metin_oku(yol)
     sablonlar, zh_yanlar = {}, {}
-    for yol in sorted(Path(sablon_klasoru).glob("Ch_*.md")):
-        m = re.fullmatch(r"Ch_(\d+)\.md", yol.name)
-        if m and int(m.group(1)) < no:
-            sablonlar[int(m.group(1))] = lotm.metin_oku(yol)
-            zh_yanlar[int(m.group(1))] = zh_yan_oku(zh_yan_yolu(yol))
+    for n, yol in onceki_sablonlar(no, Path(sablon_klasoru)):
+        sablonlar[n] = lotm.metin_oku(yol)
+        zh_yanlar[n] = zh_yan_oku(zh_yan_yolu(yol))
     try:
         yayim = [b for b in lotm.bolumler_tr() if b.no is not None and b.no < no]
     except FileNotFoundError:

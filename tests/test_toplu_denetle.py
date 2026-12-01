@@ -34,6 +34,28 @@ def onbellek():
     return {7: _bolum(7, k_par, h_par, nereye, kayan)}
 
 
+def test_es_zamanli_onbellek_yazimi(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    monkeypatch.setattr(TD, "ONBELLEK_DIZINI", tmp_path)
+    ilk, ikinci = onbellek()[7], onbellek()[7]
+    sonuc = ilk.hizalama
+    degistir = TD.lotm.os.replace
+    bariyer = Barrier(2)
+
+    def es_zamanli(eski, yeni):
+        bariyer.wait(timeout=5)
+        degistir(eski, yeni)
+
+    monkeypatch.setattr(TD.lotm.os, "replace", es_zamanli)
+    with ThreadPoolExecutor(2) as havuz:
+        list(havuz.map(lambda b: b.ayarla(sonuc), (ilk, ikinci)))
+    assert len(list(tmp_path.iterdir())) == 1
+    ikinci._sonuc = None
+    assert ikinci.hizalama == sonuc
+
+
 def test_terimi_tara_calisir_ve_siniflandirir():
     vuruslar = TD.terimi_tara("Beyonder", ["Aşkın"], onbellek(), "en", "tr", duyarsiz=False)
     assert [v["bulunan"] for v in vuruslar] == [["Aşkın"], []]

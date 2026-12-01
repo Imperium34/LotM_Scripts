@@ -236,7 +236,7 @@ def bolumu_denetle(
 # ------------------------------------------------------------------ CLI
 
 
-def ana(argv=None) -> int:
+def ana(argv=None, *, paylas=False) -> int:
     ap = argparse.ArgumentParser(description="Hizalama kayması denetimi")
     ap.add_argument("bolum", nargs="?", type=int)
     ap.add_argument("--kaynak", default="zh", choices=("zh", "en"))
@@ -253,13 +253,12 @@ def ana(argv=None) -> int:
 
     import lotm
     import bolum as B
-    import capa as _capa
-
-    _capa_sozlugu = _capa.sozluk_yukle()
-
-    yukle = {"zh": lotm.bolumler_zh, "en": lotm.bolumler_en, "tr": lotm.bolumler_tr}
-    k = lotm.bolum_sozlugu(yukle[a.kaynak]())
-    h = lotm.bolum_sozlugu(yukle[a.hedef]())
+    _capa_sozlugu = B._CAPA_SOZLUGU
+    if paylas:
+        k, h = B.kaynagi_getir(a.kaynak), B.kaynagi_getir(a.hedef)
+    else:
+        yukle = {"zh": lotm.bolumler_zh, "en": lotm.bolumler_en, "tr": lotm.bolumler_tr}
+        k, h = (lotm.bolum_sozlugu(yukle[dil]()) for dil in (a.kaynak, a.hedef))
     ortak = sorted(set(k) & set(h))
     if a.bolum:
         ortak = [a.bolum] if a.bolum in ortak else []
@@ -273,10 +272,7 @@ def ana(argv=None) -> int:
     for no in ortak:
         k_par = B.paragraflar(k[no].metin, k_bas)
         h_par = B.paragraflar(h[no].metin, h_bas)
-        capalar = (
-            set() if a.capasiz else set(_capa.capa_bul(k_par, h_par, _capa_sozlugu))
-        )
-        gruplar = B.hizala(k_par, h_par, capalar)
+        gruplar = B.hizala(k_par, h_par) if a.capasiz else B.capali_hizala(k_par, h_par)
         r = bolumu_denetle(
             k_par,
             h_par,

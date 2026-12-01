@@ -27,10 +27,12 @@ Kullanim:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 BETIKLER = Path(__file__).resolve().parent
@@ -43,15 +45,71 @@ SITE = KOK / "Imperium34.github.io"
 SABLONLAR = Path(os.environ.get("LOTM_SABLONLAR") or KOK / "Tools" / "Schemas")
 HAZIRLIK = BETIKLER / "Reports" / "hazirlik"
 RAPOR = Path(os.environ.get("LOTM_ONCE_RAPOR") or BETIKLER / "Reports" / "once")
-# Dokumun dayandigi veriler: biri degisirse dokum bayattir.
-VERILER = [SITE / "_data" / "sozluk.yml", SITE / "_data" / "salahiyetler.yml",
-           Path(os.environ.get("LOTM_KELIMELER") or KOK / "Tools" / "words.md")]
+# Döküm, dizin ve denetimin ortak verileri.
+VERILER = [lotm.SOZLUK_YOLU, lotm.SALAHIYET_YOLU, lotm.KELIMELER]
 
 
 def bayat_mi(cikti: Path, kaynaklar: list) -> bool:
     if not cikti.exists():
         return True
-    return any(k.exists() and k.stat().st_mtime > cikti.stat().st_mtime for k in kaynaklar)
+    zaman = cikti.stat().st_mtime_ns
+    return any(k.exists() and k.stat().st_mtime_ns > zaman for k in kaynaklar)
+
+
+def girdi_izi(yollar) -> dict:
+    """Girdi kümesi ve değişiklik zamanı; silinen veya eklenen dosya da izde görünür."""
+    iz = {}
+    for yol in sorted(set(yollar)):
+        try:
+            bilgi = yol.stat()
+            iz[str(yol)] = [bilgi.st_mtime_ns, bilgi.st_ctime_ns, bilgi.st_size]
+        except FileNotFoundError:
+            iz[str(yol)] = None
+    return iz
+
+
+def iz_yolu(cikti: Path) -> Path:
+    return cikti.with_suffix(".girdi.json")
+
+
+def guncel_mi(cikti: Path, iz: dict) -> bool:
+    if not cikti.is_file():
+        return False
+    try:
+        return iz == json.loads(iz_yolu(cikti).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        # İlk geçişte eski raporlara da bakılır; yeni betik/eski rapor
+        # ve o tarihten sonra değişmiş girdiler bu yoldan yenilenir.
+        return not bayat_mi(cikti, [Path(yol) for yol in iz])
+    except (ValueError, OSError):
+        return False
+
+
+def iz_yaz(cikti: Path, iz: dict) -> None:
+    lotm.atomik_yaz(iz_yolu(cikti), json.dumps(iz, ensure_ascii=False) + "\n")
+
+
+def ortak_kaynaklar() -> list:
+    return [*VERILER, BETIKLER / "once.py", BETIKLER / "lotm.py", BETIKLER / "turkce.py"]
+
+
+def hazirlik_izleri() -> tuple[dict, dict]:
+    ortak = ortak_kaynaklar()
+    bolumler = [*lotm.BOLUMLER_TR.glob("*.md"), lotm.KAYNAK_ZH, *lotm.KAYNAK_EN.glob("*.txt")]
+    dokum = [*ortak, *bolumler, BETIKLER / "hazirla.py",
+             BETIKLER / "capa.py", BETIKLER / "capa-sozlugu.yml"]
+    return girdi_izi(dokum), girdi_izi([*ortak, BETIKLER / "ayrilmis.py"])
+
+
+def sablon_izi(no: int, sablon: Path) -> dict:
+    import sablon_denetle as SD
+
+    sablonlar = [sablon, *(yol for _, yol in SD.onceki_sablonlar(no, sablon.parent))]
+    return girdi_izi([
+        *ortak_kaynaklar(), *sablonlar, *(SD.zh_yan_yolu(yol) for yol in sablonlar),
+        lotm.KAYNAK_ZH, *lotm.BOLUMLER_TR.glob("*.md"), *SD.SES_HARITALARI.glob("*.md"),
+        BETIKLER / "sablon_denetle.py", BETIKLER / "ayrilmis.py", BETIKLER / "kapanis_denetle.py",
+    ])
 
 
 def ozet(rapor: str) -> tuple:
@@ -78,24 +136,36 @@ def main(argv=None) -> int:
     satirlar = [f"# {no}. bölüm — çeviri öncesi hattı", ""]
 
     # 1. hazirlik
-    if a.yeniden or bayat_mi(dokum, VERILER) or bayat_mi(dizin, VERILER):
+    dokum_izi, dizin_izi = hazirlik_izleri()
+    if a.yeniden or not guncel_mi(dokum, dokum_izi) or not guncel_mi(dizin, dizin_izi):
         print(f"hazirlik: calistir.sh hazirla {no} ...", flush=True)
+        HAZIRLIK.mkdir(parents=True, exist_ok=True)
+        iz_yaz(dokum, {})
+        iz_yaz(dizin, {})
         p = subprocess.run(["bash", str(BETIKLER / "calistir.sh"), "hazirla", str(no)],
                            capture_output=True, text=True, cwd=BETIKLER)
         if p.returncode != 0 or not dokum.exists() or not dizin.exists():
             print(p.stdout[-2000:], p.stderr[-2000:], sep="\n")
             print("HATA: hazirlik uretilemedi")
             return 1
+        if (dokum_izi, dizin_izi) != hazirlik_izleri():
+            print("HATA: hazırlık sırasında girdiler değişti. Komutu yeniden çalıştırın.")
+            return 1
+        iz_yaz(dokum, dokum_izi)
+        iz_yaz(dizin, dizin_izi)
     # Ses haritasi ozeti: bolumde gecen karakterlerin bu bolumdeki asamasi ve
     # girisleri (Ingilizce kaynaktan; ses_haritasi.py). Haritalar degisince yenilenir.
     ses = klasor / "ses_haritasi.md"
     try:
         import ses_haritasi as SH
-        if a.yeniden or bayat_mi(ses, [SH.YAN, SH.KLEIN]):
+        iz = girdi_izi([SH.YAN, SH.KLEIN, SH.KUYRUK, *lotm.KAYNAK_EN.glob("*.txt"),
+                        BETIKLER / "ses_haritasi.py", BETIKLER / "lotm.py"])
+        if a.yeniden or not guncel_mi(ses, iz):
             metin = SH.kaynak_metni(no, tr=False)
             if metin:
                 klasor.mkdir(parents=True, exist_ok=True)
                 lotm.atomik_yaz(ses, SH.tam(no, metin))
+                iz_yaz(ses, iz)
     except Exception as e:  # yardimci cikti; hazirlik onsuz da yurur
         print(f"  UYARI: ses haritasi ozeti kurulamadi ({e})")
     satirlar += ["## Hazırlık", "Şablon üreticisine verilecekler:",
@@ -111,21 +181,25 @@ def main(argv=None) -> int:
     if not sablon.exists():
         satirlar.append(f"BEKLIYOR  {sablon} — kaydedince bu komutu yeniden çalıştırın.")
     else:
-        zh_yan = SABLONLAR / f"Ch_{no}_zh.tsv"
-        if a.yeniden or bayat_mi(denetim, [sablon, zh_yan, *VERILER]):
+        iz = sablon_izi(no, sablon)
+        if a.yeniden or not guncel_mi(denetim, iz):
             print(f"sablon: sablon_denetle.py {sablon.name} ...", flush=True)
             klasor.mkdir(parents=True, exist_ok=True)
-            gecici = denetim.with_name(denetim.name + ".yeni")
-            gecici.unlink(missing_ok=True)
-            p = subprocess.run([sys.executable, str(BETIKLER / "sablon_denetle.py"), str(sablon),
-                                "--sablonlar", str(SABLONLAR), "--cikti", str(gecici)],
-                               capture_output=True, text=True, cwd=BETIKLER)
-            if p.returncode not in (0, 1) or not gecici.exists():
-                gecici.unlink(missing_ok=True)
-                print(p.stdout[-2000:], p.stderr[-2000:], sep="\n")
-                print("HATA: sablon denetimi calismadi")
-                return 1
-            os.replace(gecici, denetim)
+            with TemporaryDirectory(dir=klasor, prefix=".denetim-") as tmp:
+                gecici = Path(tmp) / denetim.name
+                p = subprocess.run([sys.executable, str(BETIKLER / "sablon_denetle.py"), str(sablon),
+                                    "--sablonlar", str(SABLONLAR), "--cikti", str(gecici)],
+                                   capture_output=True, text=True, cwd=BETIKLER)
+                if p.returncode not in (0, 1) or not gecici.exists():
+                    print(p.stdout[-2000:], p.stderr[-2000:], sep="\n")
+                    print("HATA: sablon denetimi calismadi")
+                    return 1
+                if iz != sablon_izi(no, sablon):
+                    print("HATA: şablon denetimi sırasında girdiler değişti. Komutu yeniden çalıştırın.")
+                    return 1
+                iz_yaz(denetim, {})
+                os.replace(gecici, denetim)
+                iz_yaz(denetim, iz)
         hata, uyari = ozet(denetim.read_text(encoding="utf-8"))
         if hata is None:
             satirlar.append(f"HATA      {denetim.name} — özet satırı okunamadı")
