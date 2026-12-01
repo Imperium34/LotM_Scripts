@@ -274,7 +274,7 @@ class Kip:
             if S.ISTATISTIK.exists():
                 self._ist_mtime = S.ISTATISTIK.stat().st_mtime
                 self._ist = {int(p[0]) for p in S.guncel_istatistik(S.ISTATISTIK)
-                             if p[-1] in ("", "sonra")}
+                             if p[-2] in ("", "sonra")}
         return self._ist
 
     def hazirlar(self, sonra_: int) -> list:

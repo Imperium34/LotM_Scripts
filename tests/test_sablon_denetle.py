@@ -36,7 +36,21 @@ def _kaynak(terimler=(), metinler=None, sablonlar=None, ayrilmis=()):
 
 
 def _bulgular(md, kay):
-    return [(b.seviye, b.bolum, b.mesaj) for b in SD.denetle(md, kay)[0]]
+    return [(b.seviye, b.bolum, b.mesaj) for b in SD.denetle(md, kay, tum_gecmis=True)[0]]
+
+
+def test_yakin_gecmis_yalniz_yeni_terim_ve_ortak_cince():
+    kay = SD.Kaynaklar(no=110, sablonlar={
+        89: _sablon(a2=[("medal (勋章)", "madalya", "[YENİ]", "—")]),
+        90: _sablon(a2=[("crystal (水晶)", "billur", "[YENİ]", "—")]),
+        109: _sablon(a2=[("symbol (符号)", "sembol", "[YENİ]", "—")]),
+    })
+    md = _sablon(a1=[("symbol (符号)", "işaret", "—")],
+                a2=[("gem (水晶)", "kristal", "[YENİ]", "—"),
+                    ("medal (勋章)", "nişan", "[YENİ]", "—"),
+                    ("symbol (象征)", "simge", "[YENİ]", "—")])
+    gecmis = [b.mesaj for b in SD.denetle(md, kay)[0] if "aynı Çince anahtara" in b.mesaj]
+    assert len(gecmis) == 1 and "Ch_90" in gecmis[0]
 
 
 def test_yerlesik_denilen_karar_sozlukle_celisirse_hata():
@@ -271,3 +285,10 @@ def test_latin_disi_yazi_ve_kod_sizintisi():
         "- Dayanak: K1.1–K1.2, DUN1.1 ve Yankı #80.\n- Mertebe 9 ve 2-049 serbest.\n")
     bul = [b.mesaj.split(":")[0] for b in SD.sizinti(md)]
     assert bul == ["Latin dışı yazı '방향으로'", "'§9'", "'K1.1–K1.2'", "'DUN1.1'", "'Yankı #80'"]
+def test_kurulum_yapisi_tam_bolum_ister():
+    tamam = "**Bölüm 110 — Örnek**\n\n" + "\n\n".join(
+        f"## {bolum}. Başlık\n\nBu bölümün notu." for bolum in "ABCDE")
+    assert not SD.yapi_denetle(tamam, 110)
+    assert SD.yapi_denetle(tamam, 111)
+    assert SD.yapi_denetle(tamam.split("## E.")[0], 110)
+    assert SD.yapi_denetle(tamam.rsplit("Bu bölümün notu.", 1)[0], 110)

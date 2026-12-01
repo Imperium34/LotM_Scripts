@@ -396,7 +396,8 @@ def dosya_anlik(yol: Path) -> bytes | None:
 
 
 def bolumleri_yaz(klasor: Path, anlik: dict, yazilacak: dict, *,
-                  etiket: str, yedek_yolu=None, ek_yedek=None, dogrula=None) -> Path | None:
+                  etiket: str, yedek_yolu=None, ek_yedek=None, dogrula=None,
+                  yazmadan_once=None) -> Path | None:
     """Validate snapshots and commit while holding the canonical directory lock."""
     yollar = {yol: yol.resolve() for yol in anlik}
 
@@ -410,6 +411,11 @@ def bolumleri_yaz(klasor: Path, anlik: dict, yazilacak: dict, *,
         if dogrula is not None:
             dogrula()
         denetle(anlik)
+
+    def ilk_yazim():
+        toplu_denetle()
+        if yazmadan_once is not None:
+            yazmadan_once()
 
     yedek = None
     yazilan = []
@@ -438,7 +444,7 @@ def bolumleri_yaz(klasor: Path, anlik: dict, yazilacak: dict, *,
                     hedef.parent.mkdir(parents=True, exist_ok=True)
                     atomik_yaz(hedef, veri)
             for yol, veri in yazilacak.items():
-                denetim = (lambda: denetle((yol,))) if yazilan else toplu_denetle
+                denetim = (lambda: denetle((yol,))) if yazilan else ilk_yazim
                 atomik_yaz(yollar[yol], veri, degistirmeden_once=denetim)
                 yazilan.append(str(yol))
         finally:

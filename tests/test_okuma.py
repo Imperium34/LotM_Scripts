@@ -301,6 +301,7 @@ def test_zh_sonuc_uygula_engel_ve_sadakat(monkeypatch):
 
 
 def test_ucdan_uca_coklu_bolum_tek_inceleme_ve_sunucu(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "OTOMATIK", {"okuma 1.6"})
     kok = tmp_path / "LotM"
     bolumler = kok / "Imperium34.github.io" / "_chapters"
     bolumler.mkdir(parents=True)
@@ -415,6 +416,7 @@ def test_ucdan_uca_coklu_bolum_tek_inceleme_ve_sunucu(tmp_path, monkeypatch):
 
 @pytest.fixture
 def onizleme_kosu(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "OTOMATIK", {"okuma 1.6"})
     bolum = tmp_path / "0001.md"
     bolum.write_text("Klein saatini çıkarıp saate baktı.\n", encoding="utf-8")
     rapor = tmp_path / "rapor"

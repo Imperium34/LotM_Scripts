@@ -603,7 +603,7 @@ def _arg(argv):
     return nolar, turler, ayrinti
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, kati=False) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
         nolar, turler, ayrinti = _arg(argv)
@@ -616,9 +616,13 @@ def main(argv=None) -> int:
             b = bulgular(no, turler)
             if not b and not gruplar(no, "tr"):
                 print(f"=== {no}: Türkçe metin ya da hizalama yok, atlandı")
+                if kati:
+                    return 2
                 sayilar.append((no, 0))
                 continue
         except Exception as e:  # eksik/bozuk bolum dosyasi rapor adimini dusurmesin
+            if kati:
+                raise
             print(f"=== {no}: okunamadı, atlandı ({type(e).__name__})")
             sayilar.append((no, 0))
             continue

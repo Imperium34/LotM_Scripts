@@ -330,9 +330,10 @@ def test_bozuk_oneri_noktali_virgulden_sonra_buyuk_harf():
 
 
 def test_otomatik_yalniz_tereddutsuz_okuma_1_6(monkeypatch):
-    monkeypatch.setattr(S, "OTOMATIK", {"okuma 1.6"})
     d = {"sinif": "KARAR", "kural": "okuma 1.6 tekrar", "kaynak": ["okuma"],
          "eski": "baktı baktı", "yeni": "baktı", "neden": "Yakın tekrar."}
+    assert not S.otomatige_uygun(d)
+    monkeypatch.setattr(S, "OTOMATIK", {"okuma 1.6"})
     assert S.otomatige_uygun(d)
     assert not S.otomatige_uygun(dict(d, kural="okuma 1.1 noktalı virgül"))
     assert not S.otomatige_uygun(dict(d, neden="Ritim bilinçli olabilir."))
@@ -592,6 +593,55 @@ def test_antigravity_yurut_stdin_ve_motor_etiketi(tmp_path, monkeypatch):
     assert not (tmp_path / "2_sadakat_cikti_01.md.agy-girdi.md").exists()
 
 
+def test_model_izi_icerik_ve_ayar_degisimini_izler(tmp_path, monkeypatch):
+    def model(*args, **kw):
+        return S.motorlar.Sonuc(True, "yanıt", motor="claude")
+
+    monkeypatch.setattr(S.motorlar, "calistir", model)
+    girdi, cikti = tmp_path / "girdi.md", tmp_path / "cikti.md"
+    girdi.write_text("ilk girdi")
+    assert S.yurut(girdi, cikti, "opus", 1)
+    assert S.model_guncel(girdi, cikti, "claude", "opus")
+    assert not S.model_guncel(girdi, cikti, "claude", "sonnet")
+    girdi.write_text("başka girdi")
+    os.utime(girdi, (1000, 1000))
+    assert S.durum(girdi, cikti) == "ESKIMIS"
+    monkeypatch.setattr(S.motorlar, "calistir", lambda *a, **kw: S.motorlar.Sonuc(False))
+    assert not S.yurut(girdi, cikti, "sonnet", 1)
+    assert cikti.read_text() == "yanıt" and S.durum(girdi, cikti) == "ESKIMIS"
+
+
+def test_zincir_basarisiz_kosuyu_onbellekten_kullanmaz(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "RAPOR", tmp_path)
+    b = S.Bolum(70, 6000)
+    monkeypatch.setattr(b, "zincir_izi", lambda: {"girdi": [1]})
+    cevaplar = iter([(1, "bulgu\n[bolum cikis=1]\n"), (2, "hata"), (0, "[bolum cikis=0]\n")])
+
+    def calistir(*args, **kw):
+        kod, metin = next(cevaplar)
+        return S.subprocess.CompletedProcess([], kod, metin, "")
+
+    monkeypatch.setattr(S.subprocess, "run", calistir)
+    assert b.zincir_calistir(False)
+    assert b.zincir_calistir(False)
+    assert not b.zincir_calistir(True)
+    assert "bulgu" in b.zincir.read_text()
+    assert "hata" in (b.klasor / "zincir_hata.txt").read_text()
+    assert b.zincir_calistir(False)
+    assert "cikis=0" in b.zincir.read_text()
+
+
+def test_bozuk_duzeltme_eski_farki_siler(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "RAPOR", tmp_path)
+    b = S.Bolum(70, 6000)
+    b.klasor.mkdir()
+    fark = b.klasor / "3_duzeltme_fark.diff"
+    fark.write_text("+ Eski düzeltme")
+    (b.klasor / "3_duzeltme_cikti.md").write_text("---\nbozuk yarım çıktı")
+    assert b.duzeltme_farki().startswith("HATA:")
+    assert not fark.exists()
+
+
 def test_antigravity_secim_ve_ikinci_motor(tmp_path, monkeypatch):
     _sahte_agy(tmp_path, monkeypatch)
     sahte_codex = tmp_path / "codex"
@@ -688,6 +738,14 @@ def test_birlestir_duzeltme_ikinci_basliktan_keser_ve_json_tip_kontrolu(tmp_path
     # JSON nesne degilse (ornegin liste) cokmek yerine HATA doner.
     (b.klasor / "5_birlestir_cikti.md").write_text("[1, 2, 3]", encoding="utf-8")
     assert b.son_adim(kuru=True).startswith("HATA:")
+    (b.klasor / "5_birlestir_cikti.md").write_text('{"bilgi": []}', encoding="utf-8")
+    assert b.son_adim(kuru=False).startswith("HATA:")
+    (b.klasor / "5_birlestir_cikti.md").write_text(
+        '{"duzeltmeler":[{"eski":"A","eski":"B"}],"bilgi":[]}', encoding="utf-8")
+    assert "yinelenen JSON alanı" in b.son_adim(kuru=False)
+    assert not (b.klasor / S.UYGULANDI).exists()
+    assert not (b.klasor / "5_inceleme.md").exists()
+    assert b.dosya.read_text(encoding="utf-8") == BOLUM
 
 
 def test_eskimis_gecis_varken_birlestir_kurulmaz(tmp_path, monkeypatch):
@@ -831,7 +889,7 @@ def test_kuru_isaretli_incelemeye_onizleme_yazar(tmp_path, monkeypatch):
     (b.klasor / "5_birlestir_cikti.md").write_text(json.dumps({"duzeltmeler": [
         {"sinif": "KESIN", "eski": "geldi;", "yeni": "geldi.", "p": 1},
         {"sinif": "KARAR", "eski": "Veli konuştu.", "yeni": "Veli sustu.", "p": 2},
-    ]}))
+    ], "bilgi": []}))
     dosyalar = [b.klasor / ad for ad in ("5_inceleme.md", S.UYGULANDI, S.KARARLAR_ISLENDI)]
     for yol in dosyalar:
         yol.write_text("canlı [x]")
@@ -848,10 +906,9 @@ def test_kuru_isaretli_incelemeye_onizleme_yazar(tmp_path, monkeypatch):
 def test_kuru_canli_incelemeyi_degistiren_bayraklari_reddeder():
     import pytest
 
-    for bayrak in ("--bastan", "--inceleme-yenile"):
-        with pytest.raises(SystemExit) as hata:
-            S.main(["60", "--kuru", bayrak])
-        assert hata.value.code == 2
+    with pytest.raises(SystemExit) as hata:
+        S.main(["60", "--kuru", "--inceleme-yenile"])
+    assert hata.value.code == 2
 
 
 def test_sonra_kararlar_editor_kaydi_varsa_isaretleri_korur(tmp_path, monkeypatch, capsys):

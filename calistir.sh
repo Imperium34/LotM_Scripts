@@ -569,15 +569,27 @@ adim_belgeler() {
   bulgulu_adim belgeler "" "$TOOLS/belge_denetle.py" --sozluk "$SOZLUK" "${belgeler[@]}"
 }
 
+bolum_adimi() {
+  local kod=0
+  "$@" || kod=$?
+  if ((kod > 1)); then kod=2; fi
+  if ((kod > bolum_kodu)); then bolum_kodu=$kod; fi
+  return "$kod"
+}
+
 adim_bolum() {
   local no="$1"
   local sablon="$SABLONLAR/Ch_$no.md"
+  local bolum_kodu=0
 
   mavi "[1/8] Baslik ve yayin tarihi..."
   # Beklenen tarihi de yazar: yeni bolumun on maddesine oradan kopyalayin.
-  adim_takvim --bolum "$no" || kirmizi "  BASLIK/TARIH HATASI -- yayinlamadan once duzeltin"
+  bolum_adimi adim_takvim --bolum "$no" || kirmizi "  BASLIK/TARIH HATASI -- yayinlamadan once duzeltin"
 
-  python3 "$TOOLS/bolum_analiz.py" "$no" || kirmizi "  HATA: bölümün hizalama denetimleri çalışmadı."
+  if ! python3 "$TOOLS/bolum_analiz.py" "$no"; then
+    kirmizi "  HATA: bölümün hizalama denetimleri çalışmadı."
+    bolum_kodu=2
+  fi
 
   mavi "[6/8] Bicim: dizgi kurallari ve bolumun oteki bolumlere gore sapmasi..."
   # Tek dosya kipinde bolum, yayimlanmis butun bolumlerle karsilastirilir
@@ -585,7 +597,7 @@ adim_bolum() {
   # hatalari tabanda olmadigi icin hepsi gorunur.
   if [[ -d "$BOLUMLER" ]]; then
     bicim_argumanlari
-    python3 "$TOOLS/bicim_denetle.py" "$no" "${BICIM_ARG[@]}" ||
+    bolum_adimi denetim_komutu "$TOOLS/bicim_denetle.py" "$no" "${BICIM_ARG[@]}" ||
       kirmizi "  BICIM HATASI -- yayinlamadan once duzeltin"
   else
     kirmizi "  ATLANDI: $BOLUMLER yok."
@@ -597,17 +609,20 @@ adim_bolum() {
   local dkod=0
   python3 "$TOOLS/duzelt.py" sapka lint bicim --bolum "$no" || dkod=$?
   if ((dkod == 3)); then
+    if ((bolum_kodu == 0)); then bolum_kodu=1; fi
     kirmizi "  KESIN DUZELTME BEKLIYOR -- yazmak: ./calistir.sh duzelt sapka lint bicim --bolum $no --uygula"
   elif ((dkod != 0)); then
     kirmizi "  duzelt calismadi (cikis $dkod)"
+    bolum_kodu=2
   fi
 
   mavi "[8/8] Kapanis denetimi (hizalamadan bagimsiz)..."
   if [[ ! -f "$sablon" ]]; then
     kirmizi "  ATLANDI: $sablon yok."
-    return 1
+  else
+    bolum_adimi denetim_komutu "$TOOLS/kapanis_denetle.py" "$sablon" --bolum "$no" || true
   fi
-  python3 "$TOOLS/kapanis_denetle.py" "$sablon" --bolum "$no"
+  return "$bolum_kodu"
 }
 
 bolum_raporla() {
@@ -622,7 +637,7 @@ bolum_raporla() {
     rm -f -- "$gecici"
     return 2
   fi
-  printf '\n[bolum cikis=%s]\n' "$kod" >> "$gecici"
+  printf '\n[bolum cikis=%s]\n' "$kod" | tee -a "$gecici"
   mv -f -- "$gecici" "$dizin/Ch_$no.txt"
   return "$kod"
 }

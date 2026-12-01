@@ -150,25 +150,33 @@ def test_yayimlanmis_bolumde_sablon_kisaltilir(tmp_path, monkeypatch):
     assert "eski terim" in blok and "sözlük ve words.md esastır" in blok
 
 
-def test_son_adim_okuma_1_6_kendiliginden_uygulanir(tmp_path, monkeypatch):
+@pytest.mark.parametrize("otomatik", [False, True])
+def test_son_adim_okuma_1_6_uygulama_kapsami(tmp_path, monkeypatch, otomatik):
     import json
     bolumler = tmp_path / "ch"
     bolumler.mkdir()
     asil = "---\ntitle: x\n---\n\nKlein baktı, yine baktı ve uzun uzun baktı.\n\nKapı açıldı.\n"
     (bolumler / "0099.md").write_text(asil, encoding="utf-8")
     for ad, deger in (("BOLUMLER", bolumler), ("RAPOR", tmp_path / "sonra"),
-                      ("SABLONLAR", tmp_path / "yok"), ("OTOMATIK", {"okuma 1.6"})):
+                      ("SABLONLAR", tmp_path / "yok")):
         monkeypatch.setattr(S, ad, deger)
+    if otomatik:
+        monkeypatch.setattr(S, "OTOMATIK", {"okuma 1.6"})
     monkeypatch.setenv("LOTM_YEDEK", str(tmp_path / "yedek"))
     b = S.Bolum(99, 6000)
     b.klasor.mkdir(parents=True)
     monkeypatch.setattr(S.Bolum, "yeni_terimler", lambda self: [])
-    duz = [{"p": 1, "sinif": "KARAR", "kural": "okuma 1.6 tekrar", "kaynak": ["okuma"],
+    duz = [{"p": 1, "sinif": "KARAR" if otomatik else "KESIN", "kural": "okuma 1.6 tekrar", "kaynak": ["okuma"],
             "eski": "Klein baktı, yine baktı ve uzun uzun baktı.", "yeni": "Klein baktı, yine baktı ve uzun uzun süzdü.", "neden": "Yakın tekrar."},
            {"p": 2, "sinif": "KARAR", "kural": "okuma 1.6 tekrar", "kaynak": ["okuma"],
             "eski": "Kapı açıldı.", "yeni": "Kapı açıldı.", "neden": "Ritim bilinçli olabilir."}]
     (b.klasor / "5_birlestir_cikti.md").write_text(json.dumps({"duzeltmeler": duz, "bilgi": []}), encoding="utf-8")
     sonuc = b.son_adim(kuru=False)
+    if not otomatik:
+        assert sonuc.startswith("0 kesin duzeltme uygulandi, 2 karar"), sonuc
+        assert b.dosya.read_text() == asil
+        assert "uzun uzun süzdü" in (b.klasor / "5_inceleme.md").read_text()
+        return
     assert sonuc.startswith("1 kesin duzeltme uygulandi, 1 karar"), sonuc
     assert "uzun uzun süzdü" in (bolumler / "0099.md").read_text(encoding="utf-8")
     inc = (b.klasor / "5_inceleme.md").read_text(encoding="utf-8")

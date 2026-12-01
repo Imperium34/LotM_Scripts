@@ -141,9 +141,10 @@ def test_kopyala_istem_bozmaz_mtime_tazeler_ve_eski_tsv_kaldirir(tmp_path, monke
     assert SB.main(["86", "--kopyala"]) == 0
     out = capsys.readouterr().out
 
-    # once.py yalniz son denetim icin 1 kez cagrildi; hazirlik / istem.md dokunulmadi.
-    assert len(once_cagrilari) == 1
-    assert "--sadece-hazirlik" not in once_cagrilari[0]
+    # Aday yerinde denetlenir, ardından kurulu şablonun raporu yenilenir.
+    assert len(once_cagrilari) == 2
+    assert "--yapi" in once_cagrilari[0]
+    assert "--sadece-hazirlik" not in once_cagrilari[1]
     assert (klasor / "istem.md").read_text(encoding="utf-8") == "ORIJINAL ISTEM\n"
     # Hedefin mtime'i tazelendi (1000 degil), eski zh.tsv yedeklenip kaldirildi.
     hedef = d["sablonlar"] / "Ch_86.md"
@@ -179,9 +180,10 @@ def test_uret_write_ve_edit_izni_verir_ve_eski_oturumu_yedekler(tmp_path, monkey
     monkeypatch.setattr(M, "calistir", sahte_calistir)
 
     assert SB.main(["86"]) == 0
-    # Step 1 --sadece-hazirlik, Step 4 tam denetim
+    # Hazırlık, aday denetimi, kurulu şablonun raporu.
     assert "--sadece-hazirlik" in once_cagrilari[0]
-    assert "--sadece-hazirlik" not in once_cagrilari[1]
+    assert "--yapi" in once_cagrilari[1]
+    assert "--sadece-hazirlik" not in once_cagrilari[2]
     # Write ve Edit her ikisi de izinli; Skill ve --add-dir yok
     araclar = yakalanan["araclar"]
     assert any(a.startswith("Write(//") for a in araclar)
@@ -197,6 +199,22 @@ def test_uret_write_ve_edit_izni_verir_ve_eski_oturumu_yedekler(tmp_path, monkey
     assert yedek_sohbetler[0].read_text(encoding="utf-8") == "ESKI SOHBET\n"
     assert (d["sablonlar"] / "Ch_86.md").read_text(encoding="utf-8") == "# Uretilen\n"
     assert (d["sablonlar"] / "Ch_86_zh.tsv").read_text(encoding="utf-8") == "a\t甲\n"
+
+
+def test_kopyala_hatalı_adayla_kurulu_sablonu_degistirmez(tmp_path, monkeypatch):
+    d = _ortam_kur(tmp_path, monkeypatch, no=86)
+    klasor = d["rapor"] / "Ch_86"
+    klasor.mkdir(parents=True)
+    (klasor / "Ch_86.md").write_text("\n")
+    eski = d["sablonlar"] / "Ch_86.md"
+    eski.write_text("Kurulu şablon")
+    yan = eski.with_name("Ch_86_zh.tsv")
+    yan.write_text("Kurulu anahtarlar")
+    monkeypatch.setattr(SB.subprocess, "run", lambda cmd, **kw:
+                        subprocess.CompletedProcess(cmd, 1, "1 HATA", ""))
+    assert SB.main(["86", "--kopyala"]) == 1
+    assert eski.read_text() == "Kurulu şablon"
+    assert yan.read_text() == "Kurulu anahtarlar"
 
 
 def test_step1_hazirlik_hatasinda_bayat_dokumle_devam_etmez(tmp_path, monkeypatch, capsys):

@@ -473,9 +473,16 @@ def _onceki_oturumu_yedekle(no: int, klasor: Path) -> None:
     print(f"yedek (onceki oturum): {yedek}")
 
 
-def _yerine_koy_ve_denetle(no: int, klasor: Path, oturum: str) -> int:
+def _kurulu_sablon(no: int) -> dict:
+    return {yol: lotm.dosya_anlik(yol) for yol in
+            (SABLONLAR / f"Ch_{no}.md", SABLONLAR / f"Ch_{no}_zh.tsv")}
+
+
+def _yerine_koy_ve_denetle(no: int, klasor: Path, oturum: str, kurulu=None) -> int:
     cikti, cikti_zh = klasor / f"Ch_{no}.md", klasor / f"Ch_{no}_zh.tsv"
     hedef, hedef_zh = SABLONLAR / f"Ch_{no}.md", SABLONLAR / f"Ch_{no}_zh.tsv"
+    if kurulu is None:
+        kurulu = _kurulu_sablon(no)
 
     sohbet = _oku_metin(klasor / "sohbet.md")
     eksik_baslik = eksik_basliklar(sohbet)
@@ -484,17 +491,30 @@ def _yerine_koy_ve_denetle(no: int, klasor: Path, oturum: str) -> int:
     if not cikti_zh.exists():
         print(f"UYARI: {cikti_zh.name} yazilmadi")
 
+    girdi = {yol: lotm.dosya_anlik(yol) for yol in (cikti, cikti_zh)}
+    p = _aday_denetle(no, klasor)
+    if p.returncode:
+        print(f"HATA: şablon kurulmadı. Denetim: {klasor / 'sablon_denetimi.md'}")
+        return p.returncode
+    if girdi[cikti] is None or any(lotm.dosya_anlik(yol) != veri for yol, veri in girdi.items()):
+        print("HATA: şablon çıktısı denetim sırasında değişti")
+        return 1
+    if kurulu != _kurulu_sablon(no):
+        print("HATA: kurulu şablon çalıştırma sırasında değişti")
+        return 1
+
     # 3. Tools/Schemas'a atomik kopya (var olan once yedeklenir; taze mtime)
-    if hedef.exists() or hedef_zh.exists():
+    if any(veri is not None for veri in kurulu.values()):
         yedek = lotm.yedek_klasoru(f"sablon-{no}")
         yedek.mkdir(parents=True, exist_ok=True)
-        for y in (hedef, hedef_zh):
-            if y.exists():
-                shutil.copy2(y, yedek / y.name)
+        for yol, veri in kurulu.items():
+            if veri is not None:
+                lotm.atomik_yaz(yedek / yol.name, veri)
         print(f"yedek: {yedek}")
-    _atomik_kopyala(cikti, hedef)
-    if cikti_zh.exists():
-        _atomik_kopyala(cikti_zh, hedef_zh)
+    hedef.parent.mkdir(parents=True, exist_ok=True)
+    lotm.atomik_yaz(hedef, girdi[cikti])
+    if girdi[cikti_zh] is not None:
+        lotm.atomik_yaz(hedef_zh, girdi[cikti_zh])
     elif hedef_zh.exists():
         hedef_zh.unlink()
         print(f"UYARI: eski {hedef_zh.name} kaldirildi (yedeklendi; yeni calistirmada uretilmedi)")
@@ -530,17 +550,24 @@ def _eylem_kopyala(no: int, klasor: Path) -> int:
     return _yerine_koy_ve_denetle(no, klasor, oturum)
 
 
-def _deneme_denetle(no: int, klasor: Path) -> int:
-    """--deneme: Tools/Schemas'a dokunmadan sablon_denetle (rapor klasorde)."""
+def _aday_denetle(no: int, klasor: Path):
     cikti = klasor / f"Ch_{no}.md"
     p = subprocess.run(
         [sys.executable, str(BETIKLER / "sablon_denetle.py"), str(cikti), "--bolum", str(no),
-         "--cikti", str(klasor / "sablon_denetimi.md")],
+         "--sablonlar", str(SABLONLAR), "--yapi", "--cikti", str(klasor / "sablon_denetimi.md")],
         capture_output=True, text=True, cwd=BETIKLER,
     )
-    print((p.stdout or "").strip()[-1500:])
+    if p.stdout.strip():
+        print(p.stdout.strip()[-1500:])
     if p.stderr.strip():
         print(p.stderr.strip()[-1500:], file=sys.stderr)
+    return p
+
+
+def _deneme_denetle(no: int, klasor: Path) -> int:
+    """--deneme: Tools/Schemas'a dokunmadan sablon_denetle (rapor klasorde)."""
+    cikti = klasor / f"Ch_{no}.md"
+    p = _aday_denetle(no, klasor)
     print()
     print(f"Deneme sablonu: {cikti}")
     print(f"Denetim:        {klasor / 'sablon_denetimi.md'}")
@@ -553,7 +580,8 @@ def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
     no = a.no
     motor = a.motor
     hedef = SABLONLAR / f"Ch_{no}.md"
-    if hedef.exists() and not (a.uzerine_yaz or a.kuru or a.deneme):
+    kurulu = _kurulu_sablon(no) if not (a.kuru or a.deneme) else {}
+    if kurulu.get(hedef) is not None and not a.uzerine_yaz:
         print(f"HATA: {hedef} zaten var. Yeniden uretmek icin --uzerine-yaz (once yedeklenir).")
         return 1
 
@@ -569,7 +597,7 @@ def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
     for ad in (cikti.name, cikti_zh.name, "sohbet.md"):
         (klasor / ad).unlink(missing_ok=True)
     if motor != "claude":
-        return _uret_dosyasiz(a, klasor, istem, motor)
+        return _uret_dosyasiz(a, klasor, istem, motor, kurulu)
     oturum = str(uuid.uuid4())
     lotm.atomik_yaz(klasor / "oturum.txt", oturum + "\n")
 
@@ -595,12 +623,15 @@ def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
         print(f"HATA: sablon yazilmadi ({s.hata or cikti.name + ' yok'})")
         print(f"Oturuma bakmak icin: cd {KOK} && claude --resume {oturum}")
         return 1
+    if not cikti_zh.is_file():
+        print(f"HATA: Çince anahtar dosyası eksik: {cikti_zh}")
+        return 1
     if a.deneme:
         return _deneme_denetle(no, klasor)
-    return _yerine_koy_ve_denetle(no, klasor, oturum)
+    return _yerine_koy_ve_denetle(no, klasor, oturum, kurulu)
 
 
-def _uret_dosyasiz(a: argparse.Namespace, klasor: Path, istem: str, motor: str) -> int:
+def _uret_dosyasiz(a: argparse.Namespace, klasor: Path, istem: str, motor: str, kurulu: dict) -> int:
     """antigravity: arac izni yok, dosya yazamaz; cikti cevapta isaretli gelir."""
     no = a.no
     if a.model:
@@ -625,12 +656,13 @@ def _uret_dosyasiz(a: argparse.Namespace, klasor: Path, istem: str, motor: str) 
     for ad, govde in parcalar.items():
         lotm.atomik_yaz(klasor / ad, govde)
     lotm.atomik_yaz(klasor / "motor.txt", f"{motor} {model} {gecen} sn\n")
-    if f"Ch_{no}.md" not in parcalar:
-        print(f"HATA: cevapta sablon isareti yok; ham cevap: {klasor / 'cevap_ham.md'}")
+    eksik = {f"Ch_{no}.md", f"Ch_{no}_zh.tsv"} - parcalar.keys()
+    if eksik:
+        print(f"HATA: cevapta eksik dosya: {', '.join(sorted(eksik))}; ham cevap: {klasor / 'cevap_ham.md'}")
         return 1
     if a.deneme:
         return _deneme_denetle(no, klasor)
-    return _yerine_koy_ve_denetle(no, klasor, "")
+    return _yerine_koy_ve_denetle(no, klasor, "", kurulu)
 
 
 def _arguman_cozumle(argv=None) -> argparse.Namespace:

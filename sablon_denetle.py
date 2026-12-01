@@ -367,14 +367,18 @@ class Kaynaklar:
         self._metin_kucuk = {ad: tr_kucult(m) for ad, m in self.metinler.items()}
 
 
-def onceki_sablonlar(no: int, klasor: Path):
+GECMIS_ARALIGI = 20
+
+
+def onceki_sablonlar(no: int, klasor: Path, *, tum_gecmis: bool = False):
+    ilk = 1 if tum_gecmis else max(1, no - GECMIS_ARALIGI)
     for yol in sorted(klasor.glob("Ch_*.md")):
         m = re.fullmatch(r"Ch_(\d+)\.md", yol.name)
-        if m and int(m.group(1)) < no:
+        if m and ilk <= int(m.group(1)) < no:
             yield int(m.group(1)), yol
 
 
-def yukle(no: int, sablon_klasoru: Path = SABLONLAR) -> Kaynaklar:
+def yukle(no: int, sablon_klasoru: Path = SABLONLAR, *, tum_gecmis: bool = False) -> Kaynaklar:
     sozluk = lotm.sozluk_yukle(kelimeler=True)
     salahiyetler = lotm.salahiyetler_yukle()
     metinler = {}
@@ -382,7 +386,7 @@ def yukle(no: int, sablon_klasoru: Path = SABLONLAR) -> Kaynaklar:
         if Path(yol).exists():
             metinler[Path(yol).name] = lotm.metin_oku(yol)
     sablonlar, zh_yanlar = {}, {}
-    for n, yol in onceki_sablonlar(no, Path(sablon_klasoru)):
+    for n, yol in onceki_sablonlar(no, Path(sablon_klasoru), tum_gecmis=tum_gecmis):
         sablonlar[n] = lotm.metin_oku(yol)
         zh_yanlar[n] = zh_yan_oku(zh_yan_yolu(yol))
     try:
@@ -538,10 +542,36 @@ def erken(t, no: int | None) -> bool:
     return bool(g and no is not None and no < g)
 
 
-def denetle(metin: str, kay: Kaynaklar, zh_yan: dict | None = None) -> tuple:
+def yakin_karar(satir: SablonSatiri, kay: Kaynaklar):
+    """Yeni terimin Çince anahtarıyla eşleşen en yakın önceki karar."""
+    if satir.bolum not in ("A.1", "A.2") or (satir.bolum != "A.2" and not gecici_mi(satir)):
+        return None
+    anahtarlar = set(satir.zh)
+    if not anahtarlar or any(z in kay.zh_dizin for z in anahtarlar):
+        return None
+    simdiki = _aynen_ac(satir.tr, satir.en)
+    for no in sorted(kay.sablon_satirlari, reverse=True):
+        if kay.no is not None and not kay.no - GECMIS_ARALIGI <= no < kay.no:
+            continue
+        for eski in kay.sablon_satirlari[no]:
+            if eski.bolum not in ("A.1", "A.2") or eski.tereddut:
+                continue
+            ortak = anahtarlar.intersection(eski.zh)
+            if not ortak:
+                continue
+            onceki = _aynen_ac(eski.tr, eski.en)
+            if onceki and not ayni_karar(onceki, simdiki, kay):
+                return no, eski, sorted(ortak)
+            return None
+    return None
+
+
+def denetle(metin: str, kay: Kaynaklar, zh_yan: dict | None = None, *, tum_gecmis=False) -> tuple:
     """(bulgular, satirlar)"""
     satirlar = sablon_satirlari(metin, zh_yan)
     out = []
+    if not metin.strip():
+        return [Bulgu("HATA", "Şablon", "", "şablon boş")], satirlar
     for s in satirlar:
         if s.tereddut:
             continue
@@ -610,11 +640,17 @@ def denetle(metin: str, kay: Kaynaklar, zh_yan: dict | None = None) -> tuple:
                     else:
                         mesaj = f"'{t[a:b]}' ayrılmış sözcük — {k.tur}, {k.sahip}"
                     out.append(Bulgu("UYARI", s.bolum, et, mesaj))
-        for no, onceki in onceki_kararlar(s, kay):
+        if tum_gecmis:
+            for no, onceki in onceki_kararlar(s, kay):
+                out.append(Bulgu("UYARI", s.bolum, et,
+                                 f"Ch_{no} ({onceki.bolum}) aynı İngilizceye "
+                                 f"'{' / '.join(onceki.tr)}' vermiş. Çince farklıysa bilinçlidir; "
+                                 f"değilse bölümler arası kayma"))
+        elif yakin := yakin_karar(s, kay):
+            no, onceki, ortak = yakin
             out.append(Bulgu("UYARI", s.bolum, et,
-                             f"Ch_{no} ({onceki.bolum}) aynı İngilizceye "
-                             f"'{' / '.join(onceki.tr)}' vermiş. Çince farklıysa bilinçlidir; "
-                             f"değilse bölümler arası kayma"))
+                             f"Ch_{no} ({onceki.bolum}) aynı Çince anahtara "
+                             f"({' / '.join(ortak)}) '{' / '.join(onceki.tr)}' vermiş"))
     out += sizinti(metin)
     return out, satirlar
 
@@ -668,6 +704,36 @@ def rapor_md(ad: str, bulgular: list, satirlar: list, kay: Kaynaklar, ayrinti: b
     return "\n".join(out)
 
 
+def yapi_denetle(metin: str, no: int) -> list:
+    """Kurulacak şablon, numarası ve A–E bölümleriyle tam bir çıktı olmalı."""
+    baslik = re.search(r"^[ \t]*(?:#{1,4}[ \t]+)?\*{0,2}Bölüm[ \t]+(\d+)\b", metin, re.M | re.I)
+    basliklar = list(re.finditer(r"^##[ \t]+([A-E])\.[ \t]+[^\n]+", metin, re.M))
+    hatalar = []
+    if not baslik or int(baslik[1]) != no:
+        hatalar.append(f"Bölüm {no} başlığı eksik veya yanlış")
+    if [m[1] for m in basliklar] != list("ABCDE"):
+        hatalar.append("A–E şablon bölümleri eksik, yinelenmiş veya sıra dışı")
+    for i, bolum in enumerate(basliklar):
+        son = basliklar[i + 1].start() if i + 1 < len(basliklar) else len(metin)
+        govde = re.split(r"^##[ \t]+", metin[bolum.end():son], maxsplit=1, flags=re.M)[0]
+        if not govde.strip(" \t\r\n-"):
+            hatalar.append(f"{bolum[1]} bölümü boş")
+    return [Bulgu("HATA", "Şablon", "", hata) for hata in hatalar]
+
+
+def yan_yapi_denetle(yol: Path) -> list:
+    if not yol.is_file():
+        return []
+    bulgular = []
+    for i, satir in enumerate(lotm.metin_oku(yol).splitlines(), 1):
+        if not satir.strip() or satir.lstrip().startswith("#"):
+            continue
+        alanlar = satir.split("\t")
+        if len(alanlar) != 2 or not all(alan.strip() for alan in alanlar):
+            bulgular.append(Bulgu("HATA", "Şablon", "", f"{yol.name}:{i}: iki dolu TSV alanı gerekli"))
+    return bulgular
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("sablon", type=Path)
@@ -675,6 +741,8 @@ def main() -> int:
     ap.add_argument("--sablonlar", type=Path, default=SABLONLAR, help="onceki sablonlarin klasoru")
     ap.add_argument("--cikti", type=Path)
     ap.add_argument("--ayrinti", action="store_true", help="her satirin bulundugu yerler")
+    ap.add_argument("--yapi", action="store_true", help="kurulacak şablonun bölüm başlığını ve A–E yapısını denetle")
+    ap.add_argument("--tum-gecmis", action="store_true", help="eski İngilizce tabanlı karşılaştırmayı tüm şablonlarda çalıştır")
     a = ap.parse_args()
     no = a.bolum
     if no is None:
@@ -683,9 +751,14 @@ def main() -> int:
             sys.exit("HATA: bolum numarasi dosya adindan cikmadi; --bolum verin")
         no = int(m.group(1))
     metin = lotm.metin_oku(a.sablon)
-    kay = yukle(no, a.sablonlar)
-    zh_yan = zh_yan_oku(zh_yan_yolu(a.sablon))
-    bulgular, satirlar = denetle(metin, kay, zh_yan)
+    kay = yukle(no, a.sablonlar, tum_gecmis=a.tum_gecmis)
+    yan_yol = zh_yan_yolu(a.sablon)
+    zh_yan = zh_yan_oku(yan_yol)
+    bulgular, satirlar = denetle(metin, kay, zh_yan, tum_gecmis=a.tum_gecmis)
+    if a.yapi:
+        if metin.strip():
+            bulgular = yapi_denetle(metin, no) + bulgular
+        bulgular += yan_yapi_denetle(yan_yol)
     rapor = rapor_md(a.sablon.name, bulgular, satirlar, kay, a.ayrinti)
     if a.cikti:
         lotm.atomik_yaz(a.cikti, rapor)

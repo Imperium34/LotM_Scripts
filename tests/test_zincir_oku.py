@@ -88,7 +88,9 @@ def test_kuru_yol_hicbir_sey_tmp_disina_yazilmaz(depo):
     sonraki = {p: p.stat().st_mtime_ns for d in beklenen_disi for p in d.glob("*") if p.is_file()}
     assert onceki == sonraki
     yazilan = sorted(p.relative_to(t).as_posix() for p in (t / "haftalik").rglob("*"))
-    assert yazilan == sorted([f"haftalik/{bugun()}.md", f"haftalik/{bugun()}_girdi.md"])
+    assert yazilan == sorted([
+        f"haftalik/{bugun()}.md", f"haftalik/{bugun()}.md.ayar.json", f"haftalik/{bugun()}_girdi.md",
+    ])
 
 
 def test_model_komutu_triyaj_izinleriyle_kurulur(depo):

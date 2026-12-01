@@ -66,18 +66,36 @@ def test_istatistik_akislar_ve_eski_satirlar(tmp_path, monkeypatch):
     inceleme.write_text(BLOK, encoding="utf-8")
     assert kip.istatistikte() == {91}
     assert not kip.islenmis(90)
-    assert {(p[4], p[-1]) for p in S.guncel_istatistik(motor, motor=True)} == {
+    assert {(p[4], p[-2]) for p in S.guncel_istatistik(motor, motor=True)} == {
         ("okuma:codex", "okuma"), ("ikisi", "")
     }
     S.istatistik_kaydet(ist, 90, secim, "sonra")
     S.istatistik_kaydet(ist, 90, secim, "sonra")
     S.motor_kaydet(motor, 90, secim, "sonra")
-    assert [(p[0], p[-1]) for p in S.guncel_istatistik(ist)] == [
+    assert [(p[0], p[-2]) for p in S.guncel_istatistik(ist)] == [
         ("91", ""), ("90", "okuma"), ("90", "sonra"), ("90", "sonra")
     ]
-    assert {(p[4], p[-1]) for p in S.guncel_istatistik(motor, motor=True)} == {
+    assert {(p[4], p[-2]) for p in S.guncel_istatistik(motor, motor=True)} == {
         ("okuma:codex", "okuma"), ("okuma:codex", "sonra"), ("ikisi", "sonra")
     }
     assert [s for s in S.istatistik_ozeti(ist).splitlines() if s.startswith("okuma 1.2")][0].split()[2:5] == ["2", "1", "0"]
     S.motor_kaydet(motor, 90, [], "okuma")
-    assert {p[-1] for p in S.guncel_istatistik(motor, motor=True)} == {"sonra"}
+    assert {p[-2] for p in S.guncel_istatistik(motor, motor=True)} == {"sonra"}
+
+
+def test_named_reviews_replace_only_their_own_rows(tmp_path, monkeypatch):
+    ist, motor = tmp_path / "ist.tsv", tmp_path / "motor.tsv"
+    monkeypatch.setattr(S, "ISTATISTIK", ist)
+    monkeypatch.setattr(S, "MOTOR_IST", motor)
+    once = {"k": 1, "kural": "okuma 1.6 tekrar", "sinif": "KARAR",
+            "kabul": True, "ret": False, "omotor": "codex"}
+    yeni = dict(once, kabul=False, ret=True)
+    S.okuma_istatistik_kaydet("1-90/inceleme.md", {89: [once], 90: [once]}, {})
+    S.okuma_istatistik_kaydet("dolgu/inceleme.md", {90: [once]}, {})
+    S.okuma_istatistik_kaydet("1-90/inceleme.md", {90: [yeni]}, {})
+    for yol, motor_mu in ((ist, False), (motor, True)):
+        satirlar = S.guncel_istatistik(yol, motor=motor_mu)
+        assert {(p[-1], p[5 if motor_mu else 4]) for p in satirlar} == {
+            ("1-90/inceleme.md", "ret"), ("dolgu/inceleme.md", "kabul"),
+        }
+        assert len(satirlar) == 2

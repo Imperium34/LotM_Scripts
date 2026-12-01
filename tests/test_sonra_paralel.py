@@ -62,7 +62,7 @@ class SahteBolum:
             ciftler.append((g, self.klasor / f"2_sadakat_cikti_{i:02d}.md"))
         return ciftler, None
 
-    def birlestir(self, sadakat, okuma):
+    def birlestir(self, sadakat, okuma, **_):
         govde = "\n".join(sorted(p.name + ":" + p.read_text(encoding="utf-8").strip()
                                  for p in self.klasor.glob("*_cikti*.md")))
         return self._cift("5_birlestir", govde)
@@ -71,12 +71,13 @@ class SahteBolum:
         return "son adim tamam"
 
 
-def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=(), eski_birlestir=False):
+def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=(), eski_birlestir=False,
+        bastan=False, donem=True):
     klasor = tmp_path / f"p{ic_paralel}"
     klasor.mkdir()
     b = SahteBolum(klasor)
-    if eski_birlestir:
-        monkeypatch.setattr(b, "birlestir", lambda *_: b._cift("5_birlestir"))
+    if eski_birlestir or bastan:
+        monkeypatch.setattr(b, "birlestir", lambda *_, **__: b._cift("5_birlestir"))
         _, cikti = b.birlestir()[0]
         cikti.write_text("önceki birleştirme")
         S.motorlar.motor_etiketi_yaz(cikti, "codex")
@@ -103,12 +104,14 @@ def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=(), eski_birlestir
         return True
 
     monkeypatch.setattr(S, "yurut", sahte_yurut)
-    a = SimpleNamespace(parti_boyu=6000, yanki="", kararlar=False, bastan=False, kuru=False,
+    a = SimpleNamespace(parti_boyu=6000, yanki="", kararlar=False, bastan=bastan, kuru=bastan,
                         kesin_yok=False, zincir_yeniden=False,
                         motor=["birlestir=claude"] if eski_birlestir else [], model=None, sure=30,
                         ic_paralel=ic_paralel)
     otomatik = list(S.MODEL_ADIMLARI) + ["donem"]
-    k, kisa = S.bolum_isle(99, a, otomatik, {}, cift=True, donem=True, cift_okuma=True)
+    if not donem:
+        (klasor / "1b_donem_cikti.md").write_text("eski dönem")
+    k, kisa = S.bolum_isle(99, a, otomatik, {}, cift=True, donem=donem, cift_okuma=True)
     return k, kisa, klasor, olaylar, ayni_anda["en_cok"], b
 
 
@@ -161,6 +164,13 @@ def test_basarisiz_birlestir_eski_ciktiyi_uygulamaz(tmp_path, monkeypatch):
     assert k == 1 and "son adim tamam" not in kisa
     assert (klasor / "5_birlestir_cikti.md").read_text() == "önceki birleştirme"
     assert "HATA      birlestir" in (klasor / "DURUM.md").read_text()
+
+
+def test_bastan_guncel_birlestir_gecisini_de_yeniler_ve_donemi_atlar(tmp_path, monkeypatch):
+    k, _, _, olay, _, _ = kos(tmp_path, monkeypatch, 1, gecikme=0, bastan=True, donem=False)
+    assert k == 0
+    assert any(tur == "bas" and ad == "5_birlestir_cikti.md" for tur, ad, _ in olay)
+    assert not any("donem" in ad for _, ad, _ in olay)
 
 
 def test_hiz_siniri_gorulunce_kalan_cagrilar_sirayla():

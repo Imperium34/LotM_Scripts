@@ -30,6 +30,7 @@ satirlarini sonra.py'nin paralel ebeveyni kosu.log'da arar: degistirmeyin.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -227,6 +228,45 @@ def model_ve_efor(motor: str, model: str | None = None) -> tuple[str, str]:
     return os.environ.get("LOTM_AGY_MODEL", AGY_MODEL), os.environ.get("LOTM_AGY_EFOR", AGY_EFOR)
 
 
+def etkin_motor(motor: str, araclar=None) -> str:
+    return "claude" if motor == "antigravity" and araclar else motor
+
+
+def icerik_izi(metin: str) -> str:
+    return hashlib.sha256(metin.encode("utf-8")).hexdigest()
+
+
+def cevap_ayari(girdi: str, istem: str, motor: str, model: str | None, *,
+                sistem: str = "", araclar=None) -> dict:
+    motor = etkin_motor(motor, araclar)
+    model, efor = model_ve_efor(motor, model)
+    komut = (claude_komutu(model, araclar) if motor == "claude"
+             else _komut_bol(*MOTOR_KOMUTU[motor]))
+    return {"girdi": icerik_izi(girdi), "istem": icerik_izi(istem), "sistem": icerik_izi(sistem),
+            "motor": motor, "model": model, "efor": efor,
+            "komut": icerik_izi(json.dumps(komut))}
+
+
+def ayar_yolu(cikti: Path) -> Path:
+    return cikti.with_name(f"{cikti.name}.ayar.json")
+
+
+def ayar_oku(cikti: Path) -> dict | None:
+    try:
+        veri = json.loads(ayar_yolu(cikti).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        return {}
+    return veri if isinstance(veri, dict) else {}
+
+
+def ayar_yaz(cikti: Path, ayarlar: dict) -> None:
+    from lotm import atomik_yaz
+
+    atomik_yaz(ayar_yolu(cikti), json.dumps(ayarlar, ensure_ascii=False) + "\n")
+
+
 # Arac gerektirmeyen gecislere eklenen not (8 Kas; sonra.yurut ekler). Codex
 # oturumlarinin cogu AGENTS.md ve bolum dosyasini diskte ariyordu.
 DOSYA_ARAMA_NOTU = (
@@ -285,7 +325,7 @@ def calistir(
     verilmezse cwd'de tempfile. kota: KOTA_DOLU yerine kullanilacak sozluk."""
     if motor not in MOTORLAR:
         raise ValueError(f"bilinmeyen motor: {motor} ({', '.join(MOTORLAR)})")
-    if motor == "antigravity" and araclar:
+    if etkin_motor(motor, araclar) != motor:
         print(
             "  UYARI: antigravity arac izni ayarlanamiyor, bu gecis claude ile",
             flush=True,

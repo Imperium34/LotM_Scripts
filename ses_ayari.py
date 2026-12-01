@@ -506,9 +506,11 @@ def bolum_isle(no: int, a, otomatik: bool) -> str:
         if girdi_metni:
             girdi, cikti = klasor / "doruk_girdi.md", klasor / "doruk_cikti.md"
             S.yaz_degisirse(girdi, girdi_metni)
-            if otomatik and S.durum(girdi, cikti) != "TAMAM":
+            if otomatik:
                 motor = S.motor_sec("ses_ayari", {"ses_ayari": a.motor} if getattr(a, "motor", None) else None)
-                S.yurut(girdi, cikti, a.model, a.sure, motor=motor)
+                motor_acik = bool(a.motor or os.environ.get("LOTM_MOTOR_SES_AYARI"))
+                if not S.model_guncel(girdi, cikti, motor, a.model, acik_motor=motor_acik):
+                    S.yurut(girdi, cikti, a.model, a.sure, motor=motor)
             d = S.durum(girdi, cikti)
             notlar.append(f"doruk: {d} {girdi.name} -> {cikti.name}")
             if d == "TAMAM":

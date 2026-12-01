@@ -19,17 +19,22 @@ def main(argv=None) -> int:
         ("Bu bölümdeki terimler sözlükle tutarlı mı?", toplu_denetle.main,
          ["--kaynak", "ikisi", "--bolum", no], {"paylas": True}),
         ("'o' tanımlık gibi mi? (TR'de 'o + sözcük', ZH'de 那 yok)", o_denetle.main, [no], {}),
-        ("Sayılar: Çincedeki sayı/para/tarih Türkçede var mı? (rapor)", sayi_denetle.main, [no], {}),
+        ("Sayılar: Çincedeki sayı/para/tarih Türkçede var mı? (rapor)", sayi_denetle.main, [no], {"kati": True}),
     )
+    hata = False
     for sira, (baslik, calistir, arg, ek) in enumerate(adimlar, 2):
         print(f"\033[34m[{sira}/8] {baslik}\033[0m", flush=True)
         try:
-            calistir(arg, **ek)
+            if calistir(arg, **ek):
+                print(f"  HATA: {baslik}", file=sys.stderr)
+                hata = True
         except SystemExit as e:
             print(f"  HATA: {e}", file=sys.stderr)
+            hata = True
         except Exception:
             traceback.print_exc()
-    return 0
+            hata = True
+    return 2 if hata else 0
 
 
 if __name__ == "__main__":

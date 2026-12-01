@@ -45,7 +45,7 @@ def test_kontrol_et_sert_ve_uyarilar():
     assert any("Çince harf" in s for s in sert)
     assert any("¶ / ZH:" in s for s in sert)
     assert any("başlık numarası 71" in s for s in sert)
-    assert any("DURUM NOTU yok" in u for u in uyari)
+    assert any("DURUM NOTU yok" in s for s in sert)
     assert any("1 [BELİRSİZ]" in u for u in uyari)
 
 
@@ -117,18 +117,35 @@ def ceviri_deposu(tmp_path, monkeypatch):
     return bolumler, rapor, sayac, cekirdek
 
 
-def test_cekirdek_guncellenince_taze_bozulur(ceviri_deposu):
+def test_cekirdek_guncellenince_taze_bozulur(ceviri_deposu, monkeypatch):
     _, _, sayac, cekirdek = ceviri_deposu
     assert C.main(["70", "--kuru"]) == 0
     assert len(sayac.read_text().splitlines()) == 1
     # Ayni girdi ve cekirdek: model yeniden calismaz.
     assert C.main(["70", "--kuru"]) == 0
     assert len(sayac.read_text().splitlines()) == 1
-    # Cekirdek yenilenince taze bozulur ve model tekrar calisir.
+    # Dokunmak tek başına aynı içeriği eskitmez.
     yeni_zaman = time.time() + 10
     os.utime(cekirdek, (yeni_zaman, yeni_zaman))
     assert C.main(["70", "--kuru"]) == 0
+    assert len(sayac.read_text().splitlines()) == 1
+    diger = cekirdek.with_name("diger-istem.md")
+    diger.write_text("Başka çekirdek")
+    os.utime(diger, (1000, 1000))
+    monkeypatch.setenv("LOTM_CEKIRDEK", str(diger))
+    assert C.main(["70", "--kuru"]) == 0
     assert len(sayac.read_text().splitlines()) == 2
+
+
+def test_kuru_cevirmen_notunu_ayri_yazar(ceviri_deposu):
+    _, rapor, _, _ = ceviri_deposu
+    klasor = rapor / "Ch_70"
+    klasor.mkdir(parents=True)
+    onceki = klasor / "durum_notu.md"
+    onceki.write_text("Kurulu bölümün notu")
+    assert C.main(["70", "--kuru", "--yeniden"]) == 0
+    assert onceki.read_text() == "Kurulu bölümün notu"
+    assert "Yeni tik" in (klasor / "durum_notu_onizleme.md").read_text()
 
 
 def test_model_ve_efor_degisiminde_yeniden_cevirir(ceviri_deposu, monkeypatch):
@@ -148,6 +165,22 @@ def test_var_olan_bolum_modelden_once_korunur(ceviri_deposu):
     assert C.main(["70", "--yeniden"]) == 1
     assert not sayac.exists()
     assert hedef.read_text() == "Eski bölüm"
+
+
+def test_kesik_ceviri_bolume_yazilmaz(ceviri_deposu, monkeypatch):
+    bolumler, rapor, sayac, _ = ceviri_deposu
+    monkeypatch.setattr(C, "hizali_kaynak", lambda no: ("kaynak", 60, 3000))
+    hedef = bolumler / "0070.md"
+    hedef.write_text("Eski bölüm")
+    klasor = rapor / "Ch_70"
+    klasor.mkdir(parents=True)
+    not_yolu = klasor / "durum_notu.md"
+    not_yolu.write_text("Kurulu bölümün notu")
+    assert C.main(["70", "--uzerine-yaz", "--sonra"]) == 1
+    assert hedef.read_text() == "Eski bölüm"
+    assert not_yolu.read_text() == "Kurulu bölümün notu"
+    assert sayac.exists()
+    assert "Paragraf bir." in (klasor / "cikti_ham.md").read_text()
 
 
 def _takvim_kur(bolumler):

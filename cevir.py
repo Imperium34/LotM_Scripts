@@ -53,7 +53,6 @@ LOTM_CEVIRI_RAPOR (rapor klasoru), LOTM_CEKIRDEK (cekirdek istem yolu), LOTM_TIK
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import shutil
@@ -211,14 +210,17 @@ def kontrol_et(p: dict, no: int, grup: int) -> tuple:
     if re.search(r"^¶\d+|^(ZH|EN):", p["govde"], re.M):
         sert.append("metinde ¶ / ZH: / EN: satırı var")
     if p["baslik"] is None:
-        uyari.append("başlık satırı yok (`## Bölüm N: …`); front matter'a başlıksız yazıldı")
+        sert.append("başlık satırı yok (`## Bölüm N: …`)")
     elif p["baslik_no"] != no:
         sert.append(f"başlık numarası {p['baslik_no']}, beklenen {no}")
     if not p["durum_notu"]:
-        uyari.append("DURUM NOTU yok: çıktı kesilmiş olabilir, sonu elle kontrol edin")
+        sert.append("DURUM NOTU yok: çıktı kesilmiş olabilir, sonu elle kontrol edin")
     paragraf = len([b for b in re.split(r"\n\s*\n", p["govde"]) if b.strip()])
     oran = paragraf / grup if grup else 1
-    if oran < 0.7 or oran > 1.5:
+    if oran < 0.7:
+        sert.append(f"paragraf sayısı {paragraf}, kaynak grubu {grup} (oran {oran:.2f}): "
+                    "çıktı eksik olabilir; ham metni kontrol edin")
+    elif oran > 1.5:
         uyari.append(f"paragraf sayısı {paragraf}, kaynak grubu {grup} (oran {oran:.2f}): "
                      "eksik ya da birleşmiş paragraf olabilir")
     cift = cift_taslak(p["govde"], no)
@@ -378,10 +380,10 @@ def main(argv=None) -> int:
 
     # 3. ceviri
     motor = M.motor_sec("cevir", {"cevir": a.motor} if a.motor else None)
-    model, efor = M.model_ve_efor(motor, a.model)
-    ayarlar = json.dumps({"motor": motor, "model": model, "efor": efor}, ensure_ascii=False) + "\n"
-    ayar_yolu = ham.with_name(f"{ham.name}.ayar.json")
-    eski_ayar = lotm.dosya_anlik(ayar_yolu)
+    sistem = cekirdek.read_text(encoding="utf-8")
+    gonder = metin if motor == "claude" else sistem.rstrip() + "\n\n---\n\n" + metin + TEK_KOPYA_NOTU
+    ayarlar = M.cevap_ayari(metin, gonder, motor, a.model, sistem=sistem)
+    eski_ayar = M.ayar_oku(ham)
     # Elle kaydedilen eski çıktılar çalışmaya devam eder; açık bir model/efor
     # seçimi varsa hangi ayarla üretildiği bilinmeyen çıktı kullanılmaz.
     ortam_ayarlari = {
@@ -391,11 +393,14 @@ def main(argv=None) -> int:
     }
     varsayilan = not (motor == "claude" and a.model) and not any(
         k in os.environ for k in ortam_ayarlari[motor])
-    ayni_ayar = varsayilan if eski_ayar is None else eski_ayar == ayarlar.encode("utf-8")
-    en_yeni_girdi = max(girdi.stat().st_mtime, cekirdek.stat().st_mtime)
-    taze = (ham.exists() and bool(ham.read_text(encoding="utf-8").strip())
-            and ham.stat().st_mtime >= en_yeni_girdi
-            and M.etiket_oku(ham) == motor and ayni_ayar)
+    taze = ham.is_file() and bool(ham.read_text(encoding="utf-8").strip()) and M.etiket_oku(ham) == motor
+    if taze and eski_ayar != ayarlar:
+        eski_bicim = {k: ayarlar[k] for k in ("motor", "model", "efor")}
+        taze = (
+            not os.environ.get("LOTM_CEKIRDEK")
+            and (eski_ayar == eski_bicim or (eski_ayar is None and varsayilan))
+            and ham.stat().st_mtime >= max(girdi.stat().st_mtime, cekirdek.stat().st_mtime)
+        )
     if taze and not a.yeniden:
         print(f"çeviri: {ham.name} güncel, model çalıştırılmadı (--yeniden ile zorlanır)")
     else:
@@ -405,23 +410,24 @@ def main(argv=None) -> int:
                 print(f"YOK: '{komut[0]}' komutu (LOTM_CLAUDE ile verin). girdi.md hazır.")
                 return 1
             print(f"çeviri: {' '.join(komut[:8])} ...", flush=True)
-            gonder, ek = metin, sistem_argumanlari(cekirdek)
+            ek = sistem_argumanlari(cekirdek)
         else:
             # codex/agy'de sistem istemi bayragi yok: cekirdek mesajin basina.
             print(f"  UYARI: {motor} sistem istemi almıyor; çekirdek ({cekirdek.name}) "
                   "girdinin başına eklendi", flush=True)
-            gonder = (cekirdek.read_text(encoding="utf-8").rstrip() + "\n\n---\n\n" + metin
-                      + TEK_KOPYA_NOTU)
             ek = None
             print(f"çeviri: {motor_adi(motor, a.model)} ...", flush=True)
         t0 = time.time()
+        M.ayar_yaz(ham, {})
         q = M.calistir(gonder, motor, a.model, a.sure, cwd=klasor, ek_argumanlar=ek, gecici=ham)
         if not q.ok:
             return 1
-        lotm.atomik_yaz(ayar_yolu, "")  # yazım yarıda kalırsa önbellek kullanılamaz
+        if cekirdek.read_text(encoding="utf-8") != sistem:
+            print("HATA: çekirdek istem model çağrısı sırasında değişti")
+            return 1
         lotm.atomik_yaz(ham, q.metin)
         M.motor_etiketi_yaz(ham, q.motor)
-        lotm.atomik_yaz(ayar_yolu, ayarlar)
+        M.ayar_yaz(ham, ayarlar)
         print(f"  {time.time() - t0:.0f} sn, {len(q.metin) // 1000} KB")
     motor = M.etiket_oku(ham)
     if motor != "claude":
@@ -430,7 +436,6 @@ def main(argv=None) -> int:
     # 4. kontrol
     parca = ayristir(ham.read_text(encoding="utf-8"), no)
     sert, uyari, paragraf = kontrol_et(parca, no, grup)
-    (klasor / "durum_notu.md").write_text(parca["durum_notu"] + "\n", encoding="utf-8")
     durum.append(f"- Çıktı: {paragraf} paragraf, başlık: {parca['baslik'] or '(yok)'}")
     durum += [f"- SERT: {s}" for s in sert] + [f"- Uyarı: {u}" for u in uyari]
     for s in sert:
@@ -478,7 +483,11 @@ def main(argv=None) -> int:
                 durum.append(f"- {eklenen} yeni tik → {TIKLER.name}")
                 print(f"  {eklenen} yeni tik → {TIKLER}")
 
-    (klasor / "DURUM.md").write_text("\n".join(durum) + "\n", encoding="utf-8")
+    if not kod:
+        not_adi = "durum_notu_onizleme.md" if a.kuru else "durum_notu.md"
+        lotm.atomik_yaz(klasor / not_adi, parca["durum_notu"] + "\n")
+    durum_adi = "DURUM_onizleme.md" if a.kuru else "DURUM.md"
+    lotm.atomik_yaz(klasor / durum_adi, "\n".join(durum) + "\n")
     if kod:
         return kod
 

@@ -199,6 +199,19 @@ def test_bolum_gecersiz_numara_reddedilir(depo_tam, betikler):
     assert s.returncode == 1 and "kullanim:" in s.cikti
 
 
+def test_bolum_analiz_hatasinda_cikis_2(depo_tam, betikler, tmp_path):
+    kok = tmp_path / "stub"
+    kok.mkdir()
+    python = kok / "python3"
+    python.write_text('#!/bin/bash\ncase "$1" in */bolum_analiz.py) exit 2;; esac\nexit 0\n')
+    python.chmod(python.stat().st_mode | stat.S_IEXEC)
+    s = _calistir(betikler, depo_tam, "bolum", "1",
+                  ortam={"PATH": f"{kok}{os.pathsep}{os.environ['PATH']}"})
+    assert s.returncode == 2 and "[bolum cikis=2]" in s.cikti
+    rapor = betikler / "Reports" / "bolum" / "Ch_1.txt"
+    assert "[bolum cikis=2]" in rapor.read_text()
+
+
 def test_kontrol_cokmesi_bulgu_degil_hata_sayilir(depo_tam, betikler, tmp_path):
     d = tmp_path / "stub_k"
     d.mkdir()
