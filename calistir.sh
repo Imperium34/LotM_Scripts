@@ -36,6 +36,7 @@
 #      ./calistir.sh bolum    numarasiz: _chapters'taki en son bolum
 #      ./calistir.sh durum [N]  hazırlık, çeviri ve inceleme durumu, sıradaki komut
 #                               numarasız kullanımda işlem bekleyen ilk bölüm
+#      ./calistir.sh kullanim  Claude Code, Codex ve Antigravity kotaları
 #      ./calistir.sh test     testleri calistir (bagimlilik yok, hizli)
 #      ./calistir.sh kontrol  sadece numaralandirma dogrulamasi
 #      ./calistir.sh denetim  sadece yayim denetimi (hizli, gunluk)
@@ -164,6 +165,10 @@ fi
 if [[ "${1:-}" == "telefon" ]]; then
   shift
   exec python3 -B "$TOOLS/telefon_okur.py" "$@"
+fi
+if [[ "${1:-}" == "kullanim" ]]; then
+  shift
+  exec python3 -B "$TOOLS/kullanim.py" "$@"
 fi
 
 mkdir -p "$RAPOR"
@@ -897,6 +902,7 @@ hepsi)
   echo "kullanim: ./calistir.sh [hepsi [--kuru|--otomatik [--kuru]]|test|kontrol|takvim|tarama|etiket|denetim|lint|bicim|bicim-taban|sapka|sapka-taban|toplu|belgeler|ciltler [--yaz]|dogrula [A-B]|kanca|hazirla N]"
   echo "          ./calistir.sh bolum [numara]   (numarasiz: en son bolum)"
   echo "          ./calistir.sh durum [numara]   (numarasız kullanımda işlem bekleyen ilk bölüm)"
+  echo "          ./calistir.sh kullanim        (Claude Code, Codex ve Antigravity kotaları)"
   echo "          ./calistir.sh once <numara>    (ceviriden once: hazirlik + sablon denetimi)"
   echo "          ./calistir.sh cevir <numara> [--sonra] [--hazirla|--kuru] [--model M]"
   echo "          ./calistir.sh sonra <N|A-B|N,M> [--otomatik [adim...]] [--donem-yok] [--ses-ayari-yok] [--paralel N|oto]"
