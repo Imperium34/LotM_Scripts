@@ -1,10 +1,41 @@
 import io
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
 import telefon_okur as T
+
+
+@pytest.mark.parametrize(("secenekler", "beklenen", "tailscale"), [
+    ([], "127.0.0.1", False),
+    (["--adres", "192.168.1.22"], "192.168.1.22", False),
+    (["--tailscale"], "100.101.102.103", True),
+])
+def test_dinleme_adresi(monkeypatch, secenekler, beklenen, tailscale):
+    def komut(argv, **kwargs):
+        assert tailscale and argv == ["tailscale", "ip", "-4"]
+        return subprocess.CompletedProcess(argv, 0, stdout="100.101.102.103\n")
+
+    def sunucu(adres, klasor):
+        assert adres == (beklenen, 8765)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("sys.argv", ["telefon_okur.py", *secenekler])
+    monkeypatch.setattr(T.subprocess, "run", komut)
+    monkeypatch.setattr(T, "OkurSunucusu", sunucu)
+    with pytest.raises(KeyboardInterrupt):
+        T.main()
+
+
+def test_tailscale_aginda_olmayan_adres_reddedilir(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["telefon_okur.py", "--tailscale"])
+    monkeypatch.setattr(T.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout="192.168.1.22\n"))
+    with pytest.raises(SystemExit) as hata:
+        T.main()
+    assert hata.value.code == 2
+    assert "geçerli bir Tailscale IPv4 adresi" in capsys.readouterr().err
 
 
 @pytest.fixture

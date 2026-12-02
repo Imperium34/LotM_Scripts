@@ -9,6 +9,7 @@ varsayilan yazma yerleri de olabilir; kopyada hepsi tmp_path icinde kalir.
 'hepsi' ilk adimda pytest calistirir: LOTM_TEST_ATLA=1 ile ozyineleme kesilir.
 """
 
+import fcntl
 import os
 import re
 import shutil
@@ -16,9 +17,11 @@ import stat
 import subprocess
 
 import pytest
-from conftest import BETIKLER, zh_korpus
+from conftest import BETIKLER, en_korpus, zh_korpus
+from lotm import SON_BOLUM
 
 from test_zincir import dolu_depo as _dolu  # noqa: F401  (fixture)
+from test_zincir import EN_BOLUMLER
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="bash yok")
 
@@ -29,9 +32,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 @pytest.fixture
 def depo_tam(_dolu):
-    """dolu_depo, ama bolum dosyalari gercek adlandirmayla (0001.md): zincirin
-    son_bolum_dosyasi ^[0-9]+\\.md$ arar; bolum-001.md olursa dogrula adimi
-    '10#' aritmetik hatasiyla betigin KENDISINI keser (var olan davranis)."""
+    """Numaralı bölüm dosyaları ve etiketleme için tam İngilizce kaynak."""
     for p in (_dolu / "Imperium34.github.io/_chapters").glob("bolum-*.md"):
         p.rename(p.with_name(f"{int(p.stem[6:]):04d}.md"))
     # takvim.yml ve Cince kaynak: yoksa takvim (cikis 2) ve toplu HATA verir;
@@ -41,6 +42,13 @@ def depo_tam(_dolu):
         encoding="utf-8")
     (_dolu / "Source/Lord_of_the_Mysteries_Chinese.txt").write_text(
         zh_korpus([30]), encoding="utf-8")
+    en_bolumler = {b[0]: b for b in EN_BOLUMLER}
+    (_dolu / "Source/LotM_Volumes/Volume_1_Clown.txt").write_text(
+        en_korpus(en_bolumler.get(no, (no, "Test", ["A test chapter."]))
+                  for no in range(1, SON_BOLUM + 1)), encoding="utf-8")
+    istem = _dolu / "Tools/Prompts/zincir-okuma-istemi.md"
+    istem.parent.mkdir(parents=True, exist_ok=True)
+    istem.write_text("HAFTALIK İSTEM", encoding="utf-8")
     return _dolu
 
 
@@ -79,7 +87,7 @@ def _tablo(cikti):
 
 
 def test_hepsi_cikis_0_ve_tablo_sirayla(depo_tam, betikler):
-    s = _calistir(betikler, depo_tam, "hepsi")
+    s = _calistir(betikler, depo_tam)
     assert s.returncode == 0, s.cikti[-2000:]
     t = _tablo(s.cikti)
     assert list(t) == ADIMLAR
@@ -87,10 +95,7 @@ def test_hepsi_cikis_0_ve_tablo_sirayla(depo_tam, betikler):
         assert durum in {"tamam", "bulgu", "ATLANDI", "HATA"}, ad
         assert kod.isdigit() and re.fullmatch(r"\d+s", sure), ad
     assert s.cikti.rstrip().endswith("bitti.")
-    # baslik satirinin kalani ve renkli "bitti." disindaki satirlar renksiz
-    satirlar = s.stdout.split("--- ADIM OZETI ---")[1].splitlines()[1:-1]
-    assert len(satirlar) == len(ADIMLAR) + 1
-    assert not any("\x1b" in x for x in satirlar)
+    assert "\x1b" not in s.stdout
 
 
 def test_atlanan_adimlar(depo_tam, betikler):
@@ -158,7 +163,7 @@ def test_kati_degisken_hata_ile_1(depo_tam, betikler, python_stub):
     s = _calistir(betikler, depo_tam, "hepsi", ortam={"PATH": yol})
     assert s.returncode == 0
     assert _tablo(s.cikti)["tarama"][:2] == ("HATA", "7")
-    k = _calistir(betikler, depo_tam, "hepsi", ortam={"PATH": yol, "LOTM_HEPSI_KATI": "1"})
+    k = _calistir(betikler, depo_tam, "hepsi", "--kati", ortam={"PATH": yol})
     assert k.returncode == 1
     assert _tablo(k.cikti)["tarama"][:2] == ("HATA", "7")
 
@@ -176,13 +181,57 @@ def test_bilinmeyen_komut_kullanimi(depo_tam, betikler):
     s = _calistir(betikler, depo_tam, "yok-boyle-bir-komut")
     assert s.returncode == 1
     for ad in ("kaynak", "kiyas", "sayi"):
-        assert f"./calistir.sh {ad}" in s.cikti
+        assert f"./calistir.sh {ad}" in s.stderr
+    assert not (betikler / "Reports").exists()
 
 
-def test_bolum_bos_chapters_sessiz_cikis_1(depo, betikler):
+@pytest.mark.parametrize("arg", [("--help",), ("ciltler", "--help"), ("hepsi", "--otomatik", "--help")])
+def test_yardim_depo_ve_rapor_dizini_gerektirmez(tmp_path, betikler, arg):
+    s = _calistir(betikler, tmp_path / "olmayan", *arg)
+    assert s.returncode == 0 and "--kuru" in s.stdout
+    assert not (betikler / "Reports").exists()
+
+
+@pytest.mark.parametrize("arg", [
+    ("hepsi", "--kru"),
+    ("hepsi", "--otomatik", "--model"),
+    ("hepsi", "--otomatik", "--motor", "olmayan"),
+    ("hepsi", "--otomatik", "--sure", "0"),
+    ("ciltler", "--yaz", "--kuru"),
+    ("etiket", "--kuru"),
+])
+def test_hatali_secenekler_yazmadan_reddedilir(depo_tam, betikler, arg):
+    sozluk = depo_tam / "Imperium34.github.io/_data/sozluk.yml"
+    once = sozluk.read_bytes()
+    s = _calistir(betikler, depo_tam, *arg)
+    assert s.returncode in (1, 2) and s.stderr
+    assert not (betikler / "Reports").exists()
+    assert not (sozluk.parent / "ciltler.yml").exists()
+    assert sozluk.read_bytes() == once
+
+
+def test_test_kipi_pytest_secenegi_iletir(tmp_path, betikler):
+    testler = betikler / "tests"
+    testler.mkdir()
+    (testler / "test_ornek.py").write_text("def test_secilen(): pass\ndef test_diger(): assert False\n")
+    sonuc = _calistir(betikler, tmp_path / "olmayan", "test", "-k", "secilen",
+                      ortam={"LOTM_TEST_ATLA": ""})
+    assert sonuc.returncode == 0, sonuc.stdout + sonuc.stderr
+    assert "1 passed, 1 deselected" in sonuc.stdout
+    assert not (betikler / "Reports").exists()
+
+
+def test_bolum_bos_chapters_nedenini_yazar(depo, betikler):
     s = _calistir(betikler, depo, "bolum")
     assert s.returncode == 1
-    assert s.cikti == "" and s.stderr == ""
+    assert "numaralı bölüm dosyası yok" in s.stderr
+
+
+def test_bolum_numarasiz_gercek_dosyayi_secer(depo_tam, betikler):
+    (depo_tam / "Imperium34.github.io/_chapters/9999.md").mkdir()
+    sonuc = _calistir(betikler, depo_tam, "bolum")
+    assert "en son bolum: 21" in sonuc.stdout
+    assert (betikler / "Reports/bolum/Ch_21.txt").is_file()
 
 
 def test_kaynak_python_betigine_gider(depo, betikler):
@@ -194,9 +243,11 @@ def test_kaynak_python_betigine_gider(depo, betikler):
         assert s.returncode == 2 and "kaynak_denetle.py" in s.stderr
 
 
-def test_bolum_gecersiz_numara_reddedilir(depo_tam, betikler):
-    s = _calistir(betikler, depo_tam, "bolum", "abc")
-    assert s.returncode == 1 and "kullanim:" in s.cikti
+@pytest.mark.parametrize("no", ["abc", "0000", "18446744073709551617"])
+def test_bolum_gecersiz_numara_reddedilir(depo_tam, betikler, no):
+    s = _calistir(betikler, depo_tam, "bolum", no)
+    assert s.returncode == 1 and "geçersiz bölüm numarası" in s.stderr
+    assert not (betikler / "Reports").exists()
 
 
 def test_bolum_analiz_hatasinda_cikis_2(depo_tam, betikler, tmp_path):
@@ -249,14 +300,17 @@ def test_basarisiz_adim_atlandi_demez(depo_tam, betikler, python_stub):
 
 def test_otomatik_zincir_hatasinda_duzeltmeler_baslamaz(depo_tam, betikler, python_stub):
     isaret = betikler / "duzeltme_basladi"
-    (betikler / "zincir_oku.py").write_text(
+    (betikler / "duzelt.py").write_text(
         f"from pathlib import Path\nPath({str(isaret)!r}).touch()\n")
     yol = f"{python_stub}{os.pathsep}{os.environ['PATH']}"
-    sonuc = _calistir(betikler, depo_tam, "hepsi", "--otomatik",
-                      ortam={"PATH": yol, "LOTM_HEPSI_KATI": "1"})
+    sonuc = _calistir(betikler, depo_tam, "hepsi", "--otomatik", ortam={"PATH": yol})
     assert sonuc.returncode == 1
     assert _tablo(sonuc.cikti)["tarama"][:2] == ("HATA", "7")
     assert not isaret.exists()
+    haftalik = betikler / "Reports/haftalik"
+    kayit, = haftalik.glob("*_zincir.txt")
+    assert _tablo(kayit.read_text(encoding="utf-8"))["tarama"][:2] == ("HATA", "7")
+    assert not list(haftalik.glob("*.md"))
 
 
 def test_zincir_basarisiz_veya_bos_taramadan_etiketlemez(depo_tam, betikler, python_stub):
@@ -279,16 +333,65 @@ def test_zincir_basarisiz_veya_bos_taramadan_etiketlemez(depo_tam, betikler, pyt
     assert not list(rapor.glob("sozluk-*.yedek.yml"))
 
 
-def test_otomatik_kuru_tum_zincire_gecer(depo_tam, betikler):
-    (betikler / "zincir_oku.py").write_text("import sys\nassert '--kuru' in sys.argv\n")
+def test_etiket_degisen_girdi_ve_basarisiz_taramadan_sonra_yazmaz(depo_tam, betikler, python_stub):
+    rapor = betikler / "Reports"
     sozluk = depo_tam / "Imperium34.github.io/_data/sozluk.yml"
     once = sozluk.read_bytes()
-    sonuc = _calistir(betikler, depo_tam, "hepsi", "--otomatik", "--kuru")
-    assert sonuc.returncode == 0
+    kaynak, = (depo_tam / "Source/LotM_Volumes").glob("*.txt")
+    tam = kaynak.read_text(encoding="utf-8")
+    assert _calistir(betikler, depo_tam, "tarama").returncode == 0
+    tsv = (rapor / "rapor.tsv").read_bytes()
+
+    kaynak.write_text(en_korpus(EN_BOLUMLER), encoding="utf-8")
+    sonuc = _calistir(betikler, depo_tam, "etiket")
+    assert sonuc.returncode == 2 and "girdiler veya rapor değişti" in sonuc.stdout
+    sonuc = _calistir(betikler, depo_tam, "tarama")
+    assert sonuc.returncode == 2 and "İngilizce ciltler" in sonuc.stderr
+    assert (rapor / "rapor.tsv").read_bytes() == tsv
+
+    kaynak.write_text(tam, encoding="utf-8")
+    assert _calistir(betikler, depo_tam, "tarama").returncode == 0
+    yol = f"{python_stub}{os.pathsep}{os.environ['PATH']}"
+    assert _calistir(betikler, depo_tam, "tarama", ortam={"PATH": yol}).returncode == 7
+    assert _calistir(betikler, depo_tam, "etiket").returncode == 1
+    assert sozluk.read_bytes() == once
+    assert not list(rapor.glob("sozluk-*.yedek.yml"))
+
+    assert _calistir(betikler, depo_tam, "tarama").returncode == 0
+    assert _calistir(betikler, depo_tam, "etiket").returncode == 0
+    yedek, = rapor.glob("sozluk-*.yedek.yml")
+    assert yedek.read_bytes() == once and sozluk.read_bytes() != once
+
+
+@pytest.mark.parametrize(("arg", "kilit", "mesaj"), [
+    (("tarama",), ".tarama.lock", "tarama kilidi alınamadı"),
+    (("hepsi", "--otomatik"), "haftalik/.haftalik.lock", "haftalık zincir zaten çalışıyor"),
+])
+def test_cakisan_calistirma_kilidi_beklemeden_doner(depo_tam, betikler, arg, kilit, mesaj):
+    kilit_yolu = betikler / "Reports" / kilit
+    kilit_yolu.parent.mkdir(parents=True)
+    with kilit_yolu.open("a") as dosya:
+        fcntl.flock(dosya, fcntl.LOCK_EX)
+        sonuc = _calistir(betikler, depo_tam, *arg)
+    assert sonuc.returncode == 2 and mesaj in sonuc.stderr
+    assert not list(kilit_yolu.parent.glob("*.txt"))
+
+
+def test_otomatik_kuru_tum_zincire_gecer(depo_tam, betikler):
+    model = betikler / "sahte-model.sh"
+    model.write_text('#!/bin/bash\n[[ "$*" == *"--model deneme"* ]] || exit 9\nprintf "Sahte rapor\\n"\n')
+    model.chmod(0o755)
+    sozluk = depo_tam / "Imperium34.github.io/_data/sozluk.yml"
+    once = sozluk.read_bytes()
+    sonuc = _calistir(betikler, depo_tam, "hepsi", "--kuru", "--model=deneme", "--otomatik",
+                      ortam={"LOTM_CLAUDE": str(model), "LOTM_MOTOR_ZINCIR": "claude"})
+    assert sonuc.returncode == 0, sonuc.cikti + sonuc.stderr
     assert _tablo(sonuc.cikti)["tarama"][:2] == ("tamam", "0")
     assert _tablo(sonuc.cikti)["etiket"][:2] == ("ATLANDI", "1")
     assert sozluk.read_bytes() == once
     assert not (betikler / "Reports/son").exists()
+    assert not (betikler / "Reports/rapor.tsv").exists()
+    assert (betikler / "Reports/kuru/rapor.tsv").exists()
     assert list((betikler / "Reports/haftalik/kuru").glob("*_zincir.txt"))
 
 

@@ -54,6 +54,7 @@ import pickle
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from collections import Counter, defaultdict
 
@@ -188,8 +189,17 @@ def hepsini_hizala(onbellek, isci=None):
             b.hizalama  # lazy hesaplar ve diske yazar
         return
     isler = [(b.k_par, b.h_par, b.kaynak, b.hedef) for b in eksik]
-    with ProcessPoolExecutor(isci) as ex:
-        for b, sonuc in zip(eksik, ex.map(_hizala_is, isler)):
+    with ExitStack() as kaynaklar:
+        try:
+            havuz = kaynaklar.enter_context(ProcessPoolExecutor(isci))
+            sonuclar = havuz.map(_hizala_is, isler)
+        except PermissionError as e:
+            # Örneğin kısıtlı ortam Python 3.14'ün forkserver soketini açamaz.
+            # Sadece havuzu başlatma hatası burada yakalanır.
+            kaynaklar.close()
+            print(f"  Hizalama havuzu açılamadı, tek süreçte devam: {e}", file=sys.stderr)
+            sonuclar = map(_hizala_is, isler)
+        for b, sonuc in zip(eksik, sonuclar):
             b.ayarla(sonuc)
 
 

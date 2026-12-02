@@ -51,7 +51,7 @@ Kullanim:
 import argparse
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import lotm
 
@@ -483,12 +483,32 @@ def ozet(terimler, sonuc):
             print(f"  {t}: kapi {s['bolum']}, kanit {s['kanit_bolum']}")
 
 
+def tam_kaynak_mi(bolumler):
+    beklenen = set(range(1, lotm.BEKLENEN["EN"] + 1))
+    bilinen_eksikler = lotm.BILINEN_EKSIK.get("EN", {})
+    sayilar = Counter(b.no for b in bolumler if b.no is not None)
+    sorunlar = {
+        "eksik": beklenen - sayilar.keys() - bilinen_eksikler.keys(),
+        "kapsam dışı": sayilar.keys() - beklenen,
+        "tekrar": {no for no, adet in sayilar.items() if adet > 1},
+        "metinsiz": {b.no for b in bolumler if b.no is not None and not b.metin.partition("\n")[2].strip()},
+    }
+    if not any(sorunlar.values()):
+        return True
+    print("HATA: İngilizce ciltler sözlük etiketlemesi için eksiksiz ve tutarlı olmalı.", file=sys.stderr)
+    for tur, nolar in sorunlar.items():
+        if nolar:
+            print(f"  {tur}: {len(nolar)} bölüm (ilk 10: {sorted(nolar)[:10]})", file=sys.stderr)
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sozluk", default=None)
     ap.add_argument("--kaynak", default=None)
     ap.add_argument("--rapor", default="rapor.tsv")
     ap.add_argument("--yama", default=None)
+    ap.add_argument("--tam-kaynak", action="store_true", help="etiketlemeden önce tüm İngilizce bölümleri doğrula")
     a = ap.parse_args()
 
     try:
@@ -499,6 +519,8 @@ def main():
         sys.exit(f"HATA: {e}")
     if not any(bolum.metin.partition("\n")[2].strip() for bolum in bolumler):
         print("HATA: İngilizce kaynakta metni olan bölüm bulunamadı.", file=sys.stderr)
+        return 2
+    if a.tam_kaynak and not tam_kaynak_mi(bolumler):
         return 2
     print(f"{len(bolumler)} bolum bulundu.\n", file=sys.stderr)
 

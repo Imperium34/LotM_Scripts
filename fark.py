@@ -26,15 +26,16 @@ Kullanim:
     fark.py Reports/bulgular/lint.tsv --kaydetme      karsilastir, saklama
     fark.py ... --ust 50                              en cok 50 satir goster
 
-Cikis kodu her zaman 0: bu bir rapor, kapi degil.
+Başarılı karşılaştırmanın çıkışı 0'dır, yeni bulgular çıkışı değiştirmez.
 """
 
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 from pathlib import Path
+
+from lotm import atomik_yaz
 
 
 def oku(yol: Path) -> dict:
@@ -94,7 +95,7 @@ def main() -> int:
     yaz(a.simdiki.stem, oku(onceki_yol), simdiki, a.ust)
     if not a.kaydetme:
         son_dizini.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(a.simdiki, onceki_yol)
+        atomik_yaz(onceki_yol, a.simdiki.read_bytes())
     return 0
 
 

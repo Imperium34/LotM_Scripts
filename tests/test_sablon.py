@@ -229,6 +229,55 @@ def test_step1_hazirlik_hatasinda_bayat_dokumle_devam_etmez(tmp_path, monkeypatc
     assert "HATA: hazirlik" in out and "boom" in out
 
 
+def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
+    d = _ortam_kur(tmp_path, monkeypatch)
+    monkeypatch.setattr(SB, "BETIKLER", tmp_path)
+    monkeypatch.setenv("LOTM_MOTOR_SABLON", "antigravity")
+    monkeypatch.setenv("LOTM_AGY_SABLON_IZIN", "gecersiz JSON")
+    monkeypatch.setattr(M, "calistir", lambda *a, **kw: pytest.fail("model çağrıldı"))
+
+    def sadece_hazirlik(cmd, **kw):
+        assert cmd[-3:] == [str(tmp_path / "once.py"), "86", "--sadece-hazirlik"]
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(SB.subprocess, "run", sadece_hazirlik)
+    kurulu = d["sablonlar"] / "Ch_86.md"
+    kurulu.write_text("Kurulu şablon", encoding="utf-8")
+    onceki = d["sablonlar"] / "Ch_85.md"
+    onceki.write_text("Önceki şablon", encoding="utf-8")
+    otomatik = d["rapor"] / "Ch_86"
+    otomatik.mkdir()
+    (otomatik / "istem.md").write_text("Otomatik istem", encoding="utf-8")
+
+    assert SB.main(["86", "--manuel"]) == 0
+    klasor = d["rapor"] / "Ch_86-manuel"
+    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler"}
+    ekler = {y.name: y.read_text(encoding="utf-8") for y in (klasor / "ekler").iterdir()}
+    assert set(ekler) == {
+        "kilavuzlar.txt", "sabit_cekirdek.txt", "kaynak.txt", "terim_dokumu.txt",
+        "dizin_ve_ses_ozeti.txt", "yanki_defteri.txt", "onceki_bolum.txt", "words.txt",
+        "Klein.txt", "Side_Character_Maps.txt",
+    }
+    assert ekler["kaynak.txt"] == "===== GİRDİ: kaynak.md =====\n¶1\nZH: 你好\nEN: Hello\n"
+    for yol in [*SB.beceri_dosyalari(), *(y for _, y, _ in SB.girdiler(86, klasor) if y.is_file())]:
+        belge = f"===== GİRDİ: {yol.name} =====\n{yol.read_text(encoding='utf-8')}"
+        assert sum(belge in ek for ek in ekler.values()) == 1
+    istem = (klasor / "istem.md").read_text(encoding="utf-8")
+    assert all(f"`{ad}`" in istem for ad in ekler)
+    assert str(tmp_path) not in istem
+    assert "===== DOSYA: Ch_86_zh.tsv =====" in istem and SB.SOHBET_ISARETI in istem
+    assert "`<previous_template>`: Ch_85.md (`onceki_bolum.txt`)" in istem
+    assert "`<review>`: 5_inceleme.md" in istem.split("Bulunamayanlar")[1]
+    assert kurulu.read_text(encoding="utf-8") == "Kurulu şablon"
+    assert (otomatik / "istem.md").read_text(encoding="utf-8") == "Otomatik istem"
+
+    onceki.unlink()
+    assert SB.main(["86", "--manuel"]) == 0
+    assert not (klasor / "ekler" / "onceki_bolum.txt").exists()
+    istem = (klasor / "istem.md").read_text(encoding="utf-8")
+    assert "`<previous_template>`: Ch_85.md" in istem.split("Bulunamayanlar")[1]
+
+
 def test_cakisan_bayraklar_reddedilir(capsys):
     for argv in (
         ["86", "devam", "--kararlar"],
@@ -236,6 +285,9 @@ def test_cakisan_bayraklar_reddedilir(capsys):
         ["86", "--yeniden"],
         ["86", "--kararlar", "--uzerine-yaz"],
         ["86", "oneriler", "--uzerine-yaz"],
+        ["86", "--manuel", "--kuru"],
+        ["86", "--manuel", "--motor", "antigravity"],
+        ["86", "--manuel", "--kopyala"],
     ):
         with pytest.raises(SystemExit) as e:
             SB.main(argv)

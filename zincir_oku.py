@@ -32,10 +32,12 @@ Kullanim:
 from __future__ import annotations
 
 import argparse
+import fcntl
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -86,47 +88,92 @@ def duzelt() -> tuple[int, str]:
     return kod, "\n\n".join(out)
 
 
-def girdi_metni(zincir: str, duzeltmeler: str) -> str:
+def girdi_baglami() -> str:
     bilinen = BILINEN.read_text(encoding="utf-8").strip() if BILINEN.exists() else "(defter yok)"
     tikler = TIKLER.read_text(encoding="utf-8").strip() if TIKLER.exists() else "(defter yok)"
     return (f"{ISTEM.read_text(encoding='utf-8').rstrip()}\n\n---\n\n"
             f"<bilinen>\n{bilinen}\n</bilinen>\n\n"
-            f"<tikler>\n{tikler}\n</tikler>\n\n"
-            f"<uygulanan_duzeltmeler>\n{duzeltmeler}\n</uygulanan_duzeltmeler>\n\n"
-            f"<zincir_ciktisi>\n{ANSI.sub('', zincir).rstrip()}\n</zincir_ciktisi>\n")
+            f"<tikler>\n{tikler}\n</tikler>\n\n")
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="hepsi ciktisini oku, kesin duzeltmeleri uygula")
-    ap.add_argument("zincir", type=Path, help="calistir.sh hepsi ciktisi")
-    ap.add_argument("--kuru", action="store_true", help="duzelticileri calistirma")
-    ap.add_argument("--model")
-    ap.add_argument("--motor", choices=sonra.MOTORLAR, help="okuma motoru (varsayilan: claude / LOTM_MOTOR_ZINCIR)")
-    ap.add_argument("--sure", type=int, default=1800)
-    a = ap.parse_args(argv)
+def zincir_calistir(hedef: Path, kuru: bool) -> int:
+    komut = ["bash", str(BETIKLER / "calistir.sh"), "hepsi", "--kati"]
+    if kuru:
+        komut.append("--kuru")
+    ortam = dict(os.environ, PYTHONUNBUFFERED="1")
+    with tempfile.TemporaryDirectory(dir=hedef.parent, prefix=".zincir-") as dizin:
+        gecici = Path(dizin) / hedef.name
+        with gecici.open("wb") as cikti:
+            with subprocess.Popen(komut, env=ortam, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as surec:
+                for parca in iter(lambda: surec.stdout.read1(65536), b""):
+                    cikti.write(parca)
+                    sys.stdout.buffer.write(parca)
+                    sys.stdout.buffer.flush()
+        gecici.replace(hedef)
+    return surec.returncode if surec.returncode >= 0 else 128 - surec.returncode
 
-    # Girdi dosyalari dogrulanmadan duzeltici calistirilmaz (depoyu degistirip cokmesin).
-    if not a.zincir.exists():
-        print(f"HATA: zincir çıktısı yok: {a.zincir}")
-        return 1
-    if not ISTEM.exists():
-        print(f"HATA: istem yok: {ISTEM}")
-        return 1
-    zincir_metni = a.zincir.read_text(encoding="utf-8")
 
-    RAPOR.mkdir(parents=True, exist_ok=True)
-    tarih = time.strftime("%Y-%m-%d")
+def oku(a, zincir_metni: str, baglam: str, rapor: Path, tarih: str) -> int:
     kod, duzeltmeler = (0, "(kuru çalıştırma: düzeltici çalıştırılmadı)") if a.kuru else duzelt()
     print(duzeltmeler)
-    girdi = RAPOR / f"{tarih}_girdi.md"
-    cikti = RAPOR / f"{tarih}.md"
-    sonra.lotm.atomik_yaz(girdi, girdi_metni(zincir_metni, duzeltmeler))
+    girdi = rapor / f"{tarih}_girdi.md"
+    cikti = rapor / f"{tarih}.md"
+    sonra.lotm.atomik_yaz(girdi, baglam +
+                         f"<uygulanan_duzeltmeler>\n{duzeltmeler}\n</uygulanan_duzeltmeler>\n\n"
+                         f"<zincir_ciktisi>\n{ANSI.sub('', zincir_metni).rstrip()}\n</zincir_ciktisi>\n")
     motor = sonra.motor_sec("zincir", {"zincir": a.motor} if a.motor else None)
     if not sonra.yurut(girdi, cikti, a.model, a.sure, sonra.TRIYAJ_ARACLARI, motor=motor):
         print(f"okuma yapilamadi; girdi hazir: {girdi}")
         return kod or 1
     print(f"rapor: {cikti}")
     return kod
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Haftalık denetimi ve okumayı çalıştır", allow_abbrev=False)
+    kip = ap.add_mutually_exclusive_group(required=True)
+    kip.add_argument("zincir", type=Path, nargs="?", help="kaydedilmiş hepsi çıktısı")
+    kip.add_argument("--otomatik", action="store_true", help="önce hepsi zincirini çalıştır")
+    ap.add_argument("--kuru", action="store_true", help="kaynak dosyalarına yazmadan rapor üret")
+    ap.add_argument("--model")
+    ap.add_argument("--motor", choices=sonra.MOTORLAR, help="okuma motoru (varsayilan: claude / LOTM_MOTOR_ZINCIR)")
+    ap.add_argument("--sure", type=int, default=1800, help="model çağrısının saniye cinsinden zaman aşımı")
+    a = ap.parse_args(argv)
+    if a.sure <= 0:
+        ap.error("--sure pozitif olmalı")
+
+    if a.zincir is not None and not a.zincir.is_file():
+        print(f"HATA: zincir çıktısı yok: {a.zincir}")
+        return 1
+    if not ISTEM.is_file():
+        print(f"HATA: istem yok: {ISTEM}")
+        return 1
+    try:
+        baglam = girdi_baglami()
+        tarih = time.strftime("%Y-%m-%d")
+        if not a.otomatik:
+            zincir_metni = a.zincir.read_text(encoding="utf-8")
+            RAPOR.mkdir(parents=True, exist_ok=True)
+            return oku(a, zincir_metni, baglam, RAPOR, tarih)
+
+        rapor = RAPOR / "kuru" if a.kuru else RAPOR
+        rapor.mkdir(parents=True, exist_ok=True)
+        with (RAPOR / ".haftalik.lock").open("a") as kilit:
+            try:
+                fcntl.flock(kilit, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(f"HATA: {RAPOR} için haftalık zincir zaten çalışıyor.", file=sys.stderr)
+                return 2
+            zincir_yolu = rapor / f"{tarih}_zincir.txt"
+            kod = zincir_calistir(zincir_yolu, a.kuru)
+            if kod:
+                print(f"HATA: haftalık denetim başarısız (çıkış {kod}). Rapor: {zincir_yolu}", file=sys.stderr)
+                return kod
+            zincir_metni = zincir_yolu.read_text(encoding="utf-8", errors="replace")
+            return oku(a, zincir_metni, baglam, rapor, tarih)
+    except (OSError, UnicodeError) as e:
+        print(f"HATA: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

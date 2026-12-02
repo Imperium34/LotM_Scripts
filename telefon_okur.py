@@ -9,6 +9,7 @@ import ipaddress
 import json
 import re
 import secrets
+import subprocess
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,9 +24,10 @@ SAYFALAR = {
 }
 PARAGRAF = re.compile(r"^(?![^\S\r\n]*\r?$)[^\r\n]+(?:\r?\n(?![^\S\r\n]*\r?$)[^\r\n]+)*", re.M)
 BOLUM_YOLU = re.compile(r"/api/bolum/([1-9][0-9]{0,3})")
-OZEL_AGLAR = tuple(ipaddress.ip_network(ag) for ag in (
-    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
-))
+TAILSCALE_AGI = ipaddress.IPv4Network("100.64.0.0/10")
+OZEL_AGLAR = tuple(ipaddress.IPv4Network(ag) for ag in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+)) + (TAILSCALE_AGI,)
 CAKISMA = "Bölüm dosyası değişti. Güncel metni görmek için sayfayı yenile."
 KOD_KARAKTERLERI = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -233,11 +235,32 @@ class OkurSunucusu(ThreadingHTTPServer):
         self.kok = f"http://{self.netloc}"
 
 
+def tailscale_adresi():
+    try:
+        sonuc = subprocess.run(
+            ["tailscale", "ip", "-4"], capture_output=True, text=True, check=True, timeout=5,
+        )
+    except FileNotFoundError as hata:
+        raise ValueError("tailscale komutu bulunamadı. Tailscale'i kurup giriş yap.") from hata
+    except (OSError, subprocess.SubprocessError) as hata:
+        raise ValueError("Tailscale IPv4 adresi alınamadı. Tailscale bağlantısını kontrol et.") from hata
+    try:
+        ip = ipaddress.IPv4Address(sonuc.stdout.strip())
+        if ip in TAILSCALE_AGI:
+            return ip
+    except ValueError:
+        pass
+    raise ValueError("Tailscale geçerli bir Tailscale IPv4 adresi döndürmedi.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("bolum", nargs="?", type=int, help="bağlantıda açılacak bölüm")
-    ap.add_argument("--adres", default="127.0.0.1",
-                    help="bilgisayarın yerel ağ veya Tailscale IPv4 adresi (varsayılan: 127.0.0.1)")
+    adres_secimi = ap.add_mutually_exclusive_group()
+    adres_secimi.add_argument("--adres", default="127.0.0.1",
+                              help="bilgisayarın yerel ağ veya Tailscale IPv4 adresi (varsayılan: 127.0.0.1)")
+    adres_secimi.add_argument("--tailscale", action="store_true",
+                              help="bilgisayarın Tailscale IPv4 adresini otomatik bul")
     ap.add_argument("--port", type=int, default=8765, help="port (varsayılan: 8765)")
     a = ap.parse_args()
     try:
@@ -253,6 +276,11 @@ def main():
             bolum_yolu(lotm.BOLUMLER_TR, a.bolum)
         except FileNotFoundError:
             ap.error(f"Bölüm bulunamadı: {a.bolum}")
+    if a.tailscale:
+        try:
+            ip = tailscale_adresi()
+        except ValueError as hata:
+            ap.error(str(hata))
     try:
         sunucu = OkurSunucusu((str(ip), a.port), lotm.BOLUMLER_TR)
     except OSError as hata:

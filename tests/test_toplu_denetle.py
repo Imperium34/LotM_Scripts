@@ -56,6 +56,30 @@ def test_es_zamanli_onbellek_yazimi(tmp_path, monkeypatch):
     assert ikinci.hizalama == sonuc
 
 
+def test_havuz_baslatilamazsa_hizalamalar_yine_hesaplanir(tmp_path, monkeypatch, capsys):
+    class KapaliHavuz:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def map(self, *_):
+            raise PermissionError("soket açılamadı")
+
+    monkeypatch.setattr(TD, "ONBELLEK_DIZINI", tmp_path)
+    monkeypatch.setattr(TD, "ProcessPoolExecutor", lambda _: KapaliHavuz())
+    k_par, h_par = ["The Beyonder arrived."], ["Aşkın geldi."]
+    bolumler = {
+        no: TD.HizalanmisBolum(no, "en", "tr", k_par[0], h_par[0], k_par, h_par)
+        for no in range(1, 5)
+    }
+    TD.hepsini_hizala(bolumler)
+
+    assert all(b.diskte_var() for b in bolumler.values())
+    assert "tek süreçte devam" in capsys.readouterr().err
+
+
 def test_terimi_tara_calisir_ve_siniflandirir():
     vuruslar = TD.terimi_tara("Beyonder", ["Aşkın"], onbellek(), "en", "tr", duyarsiz=False)
     assert [v["bulunan"] for v in vuruslar] == [["Aşkın"], []]

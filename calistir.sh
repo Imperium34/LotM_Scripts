@@ -14,12 +14,8 @@
 #     toplu_denetle.py sozluk.yml + words.md + _chapters -> Reports/toplu.txt
 #                      (her terimin yayimlanmis karsiliklari tutarli mi)
 #
-#  lint/sapka.py zincire YALNIZCA KURU calisir. Zincirdeki her adim rapor
-#  uretir; --uygula ise duzyazi yazar ve 'hepsi' bilerek hoosgorulu
-#  (adimlar "|| devam" ile sarili). O hoosgoru rapor ureten adimlar icin
-#  dogru, dosya yazan bir adim icin degil. Ustelik sapka'nin ciktisi
-#  GUVENLI/ELLE diye ikiye ayriliyor cunku ikinci yari her seferinde insan
-#  ister; otomatik calistirmak diff'in okunmamasi demek.
+#  Normal zincir denetim raporlarını ve etiketlemeyi çalıştırır. --otomatik
+#  kipi denetimler tamamlandıktan sonra kesin düzeltmeleri ve okumayı başlatır.
 #
 #  Bolum zinciri ayridir: yukaridaki korpus genelinde ve seyrek calisir,
 #  asagidaki tek bir bolum icin, ceviri elden gecerken. Sirasi onemli:
@@ -27,17 +23,17 @@
 #  Biçim, kesin düzeltme önizlemesi ve kapanış denetimi bunlardan bağımsızdır.
 #
 #      ./calistir.sh          tam zincir
-#      ./calistir.sh hepsi --otomatik [--kuru] [--model M]
+#      ./calistir.sh hepsi --otomatik [--kuru] [--model M] [--motor MOTOR] [--sure S]
 #                             tam zincir + kesin duzeltmeler (duzelt.py: sapka, lint, bicim, belgeler,
 #                             ciltler) + claude -p okumasi -> Reports/haftalik/
 #                             (bkz. zincir_oku.py; haftalik zamanlayici bunu cagirir)
-#      ./calistir.sh hepsi --kuru  tarama + raporlar; sözlüğe ve bulgu geçmişine yazmaz
+#      ./calistir.sh hepsi --kuru  rapor üretir; sözlüğe ve bulgu geçmişine yazmaz
 #      ./calistir.sh bolum 44 tek bolum denetimi (ceviri elden gecerken)
 #      ./calistir.sh bolum    numarasiz: _chapters'taki en son bolum
 #      ./calistir.sh durum [N]  hazırlık, çeviri ve inceleme durumu, sıradaki komut
 #                               numarasız kullanımda işlem bekleyen ilk bölüm
 #      ./calistir.sh kullanim  Claude Code, Codex ve Antigravity kotaları
-#      ./calistir.sh test     testleri calistir (bagimlilik yok, hizli)
+#      ./calistir.sh test [pytest seçenekleri]  testleri çalıştır
 #      ./calistir.sh kontrol  sadece numaralandirma dogrulamasi
 #      ./calistir.sh denetim  sadece yayim denetimi (hizli, gunluk)
 #      ./calistir.sh lint     tutarlilik denetimi (bulgu varsa cikis 1)
@@ -92,7 +88,7 @@
 #      ./calistir.sh incele 61 5_inceleme.md icin yerel inceleme sayfasi: kararlar
 #                             tarayicida kutulara isaretlenir, dosyaya geri yazilir
 #                             (bkz. inceleme_sunucu.py)
-#      ./calistir.sh telefon [N] [--adres IP]
+#      ./calistir.sh telefon [N] [--tailscale | --adres IP]
 #                             tarayıcıda bölüm oku ve paragraf düzenle
 #      ./calistir.sh kiyas    gercek korpusta ~30 salt-okunur komutun ciktisini
 #                             tabanla bayt bayt karsilastirir: betikleri degistirmeden
@@ -112,8 +108,8 @@
 #
 #  ADIM OZETI: 'hepsi' sonunda her adim icin bir satir yazar (durum: tamam /
 #  bulgu / ATLANDI / HATA, cikis kodu, sure, bulgu sayisi). Zincirin cikisi
-#  yine 0'dir; LOTM_HEPSI_KATI=1 ise HATA olan adim varsa 1 (bulgu ve ATLANDI
-#  sayilmaz). LOTM_TEST_ATLA=1 test adimini pytest calistirmadan ATLANDI yapar
+#  normalde 0'dır. --kati, --otomatik veya LOTM_HEPSI_KATI=1 ile HATA varsa
+#  çıkış 1 olur. LOTM_TEST_ATLA=1 test adimini pytest calistirmadan ATLANDI yapar
 #  (testlerin kendisi zinciri calistirirken ozyineleme olmasin diye).
 #
 #  LOTM_KOK ayarliysa ona uyar; yoksa betigin konumundan turetir.
@@ -123,8 +119,10 @@
 
 set -euo pipefail
 
-TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-KOK="${LOTM_KOK:-$(dirname "$TOOLS")}"
+BETIK=$(readlink -f -- "${BASH_SOURCE[0]}")
+TOOLS="${BETIK%/*}"
+# Alt süreçler çalışma dizinini değiştirse de aynı veri kökünü kullansın.
+KOK=$(realpath -m -- "${LOTM_KOK:-${TOOLS%/*}}")
 export LOTM_KOK="$KOK"
 
 SITE="$KOK/Imperium34.github.io"
@@ -158,32 +156,27 @@ export LOTM_BICIM_TABAN="$BICIM_TABAN"
 SAPKA_TABAN="${LOTM_SAPKA_TABAN:-$TOOLS/lint/sapka-taban.tsv}"
 export LOTM_SAPKA_TABAN="$SAPKA_TABAN"
 
-if [[ "${1:-}" == "durum" ]]; then
-  shift
-  exec python3 -B "$TOOLS/durum.py" "$@"
-fi
-if [[ "${1:-}" == "telefon" ]]; then
-  shift
-  exec python3 -B "$TOOLS/telefon_okur.py" "$@"
-fi
-if [[ "${1:-}" == "kullanim" ]]; then
-  shift
-  exec python3 -B "$TOOLS/kullanim.py" "$@"
-fi
-
-mkdir -p "$RAPOR"
 # fark.py: her tam-korpus adimi bulgularini buraya yazar; Reports/son/ bir
 # onceki calistirmanin kopyasidir. Adim sonunda yalnizca FARK gosterilir
 # (+ yeni / - giden). 'bolum' zinciri yazmaz: kismi bir tarama "onceki"yi
 # bozar ve bir sonraki tam calistirma yuzlerce sahte "giden" gosterirdi.
 BULGULAR="$RAPOR/bulgular"
-mkdir -p "$BULGULAR"
 
 HEPSI_KURU=0
+HEPSI_KATI=0
 
-kirmizi() { printf '\033[31m%s\033[0m\n' "$*"; }
-yesil() { printf '\033[32m%s\033[0m\n' "$*"; }
-mavi() { printf '\033[34m%s\033[0m\n' "$*"; }
+renkli_yaz() {
+  local renk="$1"
+  shift
+  if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    printf '\033[%sm%s\033[0m\n' "$renk" "$*"
+  else
+    printf '%s\n' "$*"
+  fi
+}
+kirmizi() { renkli_yaz 31 "$@"; }
+yesil() { renkli_yaz 32 "$@"; }
+mavi() { renkli_yaz 34 "$@"; }
 
 # ADIM OZETI: hepsi zincirindeki her adim kos() ile calisir; ad, cikis kodu,
 # sure ve bulgu sayisi dizilerde birikir, zincir sonunda ozet_yaz yazar.
@@ -223,6 +216,7 @@ kos() {
     durum=bulgu
   else
     durum=HATA # 1 ama bulgu adimi degil, ya da >1 (sinyal, komut yok, ...)
+    kirmizi "  ($ad basarisiz, cikis $kod, zincire devam)"
   fi
   OZ_AD+=("$ad")
   OZ_DURUM+=("$durum")
@@ -242,6 +236,7 @@ bulgulu_adim() {
   local ad="$1" rapor="$2" gecici tsv kod=0 n
   local -a kodlar fark_arg=()
   shift 2
+  mkdir -p "$BULGULAR" || return 2
   gecici=$(mktemp -d "$RAPOR/.bulgu.XXXXXX") || return 2
   tsv="$gecici/$ad.tsv"
   if [[ -n "$rapor" ]]; then
@@ -257,17 +252,17 @@ bulgulu_adim() {
       kirmizi "  HATA: $ad bu çalıştırmanın bulgularını yazmadı."
       kod=2
     elif n=$(wc -l <"$tsv") && cp -- "$tsv" "$gecici/bulgu.yayin" &&
-         { [[ -z "$rapor" ]] || mv -f -- "$gecici/rapor.txt" "$rapor"; } &&
-         mv -f -- "$gecici/bulgu.yayin" "$BULGULAR/$ad.tsv"; then
+         { [[ -z "$rapor" ]] || mv -fT -- "$gecici/rapor.txt" "$rapor"; } &&
+         mv -fT -- "$gecici/bulgu.yayin" "$BULGULAR/$ad.tsv"; then
       ADIM_BULGU=$((n))
       if [[ -n "$rapor" ]]; then yesil "  -> Reports/${rapor##*/}"; fi
       if ((HEPSI_KURU)); then fark_arg+=(--kaydetme); fi
-      python3 "$TOOLS/fark.py" "$tsv" --son-dizini "$RAPOR/son" "${fark_arg[@]}" || true
+      python3 "$TOOLS/fark.py" "$tsv" --son-dizini "$RAPOR/son" "${fark_arg[@]}" || kod=2
     else
       kod=2
     fi
   fi
-  rm -rf -- "$gecici"
+  rm -rf -- "$gecici" || kod=2
   return "$kod"
 }
 
@@ -282,7 +277,7 @@ ozet_yaz() {
   done
 }
 
-kontrol() {
+depo_dogrula() {
   local eksik=0
   [[ -f "$SOZLUK" ]] || {
     kirmizi "YOK: $SOZLUK"
@@ -292,24 +287,41 @@ kontrol() {
     kirmizi "YOK: $BOLUMLER"
     eksik=1
   }
-  ((eksik == 0)) || exit 1
+  ((eksik == 0))
 }
 
-# _chapters'taki en yuksek numarali bolum dosyasi (ornek: 0073.md). Hic
-# numarali dosya yoksa grep 1 doner ve pipefail bunu yayar: cagiranlar
-# bunu eskiden satir ici boru hattiyla aliyordu, davranis ayni kalsin diye
-# cikis kodu oldugu gibi birakildi (set -e altinda atama betigi keser).
-son_bolum_dosyasi() {
-  ls "$BOLUMLER" 2>/dev/null | grep -E '^[0-9]+\.md$' | sort -n | tail -1
+bolum_numarasi() {
+  local LC_ALL=C
+  [[ "$1" =~ ^0*([1-9][0-9]*)$ ]] || return 1
+  local no="${BASH_REMATCH[1]}"
+  # Başındaki sıfırları at ve Bash tamsayı taşmasını ele.
+  [[ ${#no} -le 19 && "$((10#$no))" == "$no" ]] || return 1
+  printf '%s\n' "$no"
+}
+
+son_bolum_numarasi() {
+  local dosya no son=0
+  for dosya in "$BOLUMLER"/*.md; do
+    [[ -f "$dosya" ]] || continue
+    dosya=${dosya##*/}
+    no=$(bolum_numarasi "${dosya%.md}") || continue
+    if ((no > son)); then son=$no; fi
+  done
+  ((son > 0)) || return 1
+  printf '%s\n' "$son"
 }
 
 yedekle() {
   # etiketle.py --yerinde yazacagi icin once yedek. Git zaten gecmisi
   # tutuyor ama commit edilmemis duzenlemeler kaybolabilir.
-  local damga
-  damga="$(date +%Y%m%d-%H%M%S)"
-  cp "$SOZLUK" "$RAPOR/sozluk-$damga.yedek.yml" || return 2
-  mavi "  yedek: Reports/sozluk-$damga.yedek.yml"
+  local damga yedek
+  damga=$(date +%Y%m%d-%H%M%S) || return 2
+  yedek=$(mktemp --suffix=.yedek.yml "$RAPOR/sozluk-$damga-XXXXXX") || return 2
+  if ! cp -- "$1" "$yedek"; then
+    rm -f -- "$yedek"
+    return 2
+  fi
+  mavi "  yedek: Reports/${yedek##*/}"
   # 10'dan eskilerini at; yoksa Reports/ suresiz buyur.
   ls -1t "$RAPOR"/sozluk-*.yedek.yml 2>/dev/null | tail -n +11 | xargs -d '\n' -r rm --
 }
@@ -325,17 +337,20 @@ adim_test() {
   fi
   # Testler tmp_path uzerinde sentetik veriyle calisir; gercek depoya
   # dokunmaz, Source/ ya da _chapters/ olmadan da gecer.
-  if ! python3 -m pytest --version >/dev/null 2>&1; then
+  local kod=0
+  (cd "$TOOLS" && python3 -c 'from importlib.util import find_spec; raise SystemExit(0 if find_spec("pytest") else 3)') || kod=$?
+  if ((kod == 3)); then
     kirmizi "  ATLANDI: pytest yok.  pip install pytest"
     ADIM_ATLANDI=1
     return 1
   fi
+  ((kod == 0)) || return "$kod"
   # Yol ACIKCA verilir. Argumansiz cagrida pytest kok dizini cwd'den
   # YUKARI dogru arar, yani tests/pytest.ini -- cwd'nin ALTINDA oldugu
   # icin -- hic bulunmaz ve icindeki ayarlar sessizce uygulanmaz.
   # Ustelik toplama $KOK'ten basladigi icin Imperium34.github.io da
   # taranir.
-  (cd "$TOOLS" && python3 -m pytest tests)
+  (cd "$TOOLS" && python3 -m pytest tests "$@")
 }
 
 adim_kontrol() {
@@ -345,12 +360,12 @@ adim_kontrol() {
   # burada gorulmesi cok daha ucuz.
   local kod=0
   denetim_komutu "$TOOLS/lotm.py" kontrol || kod=$?
-  if ((kod != 0)); then
+  if ((kod == 1)); then
     kirmizi "  Numaralandirma tutarsiz. Devam etmeden once bakin:"
     kirmizi "    python3 lotm.py ciltler"
     kirmizi "    python3 lotm.py anomali"
-    return "$kod"
   fi
+  ((kod == 0)) || return "$kod"
   yesil "  numaralandirma tutarli"
 }
 
@@ -367,58 +382,95 @@ adim_takvim() {
   bulgulu_adim takvim "" "$TOOLS/takvim_denetle.py"
 }
 
+tarama_hazirla() {
+  mkdir -p "$RAPOR" || return 2
+  # Aynı Reports dizinini kullanan iki tarama/etiketleme iç içe geçmesin.
+  exec {TARAMA_KILIDI}>>"$RAPOR/.tarama.lock" || return 2
+  if ! flock -n "$TARAMA_KILIDI"; then
+    kirmizi "  HATA: tarama kilidi alınamadı. Başka bir tarama veya hepsi çalışıyor olabilir." >&2
+    return 2
+  fi
+  TARAMA=$(mktemp -d "$RAPOR/.tarama.XXXXXX") || return 2
+  trap 'rm -rf -- "$TARAMA"' EXIT
+}
+
+tarama_izi() (
+  export LC_ALL=C
+  shopt -s nullglob
+  sha256sum -- "$SOZLUK" "$KAYNAK"/*.txt "$TOOLS/kapi_denetle.py" "$TOOLS/lotm.py" || return 2
+  if (($#)); then sha256sum <"$1"; fi
+)
+
 adim_tarama() {
-  local rapor="${1:-$RAPOR/rapor.tsv}" sozluk="${2:-$SOZLUK}"
+  local rapor="$TARAMA/rapor.tsv" sozluk="$TARAMA/sozluk.yml" iz="$TARAMA/rapor.girdi"
+  local hedef="$RAPOR"
   mavi "[1/10] Ingilizce ciltler taraniyor (metinde / bolum tespiti)..."
+  if ((HEPSI_KURU)); then
+    hedef="$RAPOR/kuru"
+  else
+    # Başarısız bir taramanın ardından eski rapor okunabilir, uygulanamaz.
+    rm -f -- "$RAPOR/rapor.girdi" || return 2
+  fi
   if [[ ! -d "$KAYNAK" ]]; then
     kirmizi "  ATLANDI: $KAYNAK yok. Ciltler depoda tutulmuyor;"
     kirmizi "           Source/ klasorunu yerel olarak olusturmaniz gerekir."
     ADIM_ATLANDI=1
     return 1
   fi
+  cp -- "$SOZLUK" "$sozluk" && tarama_izi >"$iz" || return 2
   python3 "$TOOLS/kapi_denetle.py" \
     --sozluk "$sozluk" \
     --kaynak "$KAYNAK" \
-    --rapor "$rapor" || return $?
+    --rapor "$rapor" --tam-kaynak || return $?
   [[ -s "$rapor" ]] || { kirmizi "  HATA: tarama raporu üretilmedi."; return 2; }
-  if [[ "$rapor" != "$RAPOR/rapor.tsv" ]]; then
-    cp -- "$rapor" "$rapor.yayin" && mv -f -- "$rapor.yayin" "$RAPOR/rapor.tsv" || return 2
+  if ! cmp -s -- "$SOZLUK" "$sozluk" || ! tarama_izi | cmp -s -- "$iz" -; then
+    kirmizi "  HATA: tarama sırasında girdiler değişti. Yeniden tarayın."
+    return 2
   fi
-  yesil "  -> Reports/rapor.tsv"
+  mkdir -p "$hedef" && cp -- "$rapor" "$TARAMA/rapor.yayin" &&
+    mv -fT -- "$TARAMA/rapor.yayin" "$hedef/rapor.tsv" || return 2
+  if ((HEPSI_KURU)); then
+    yesil "  -> Reports/kuru/rapor.tsv"
+  else
+    sha256sum <"$rapor" >>"$iz" && mv -fT -- "$iz" "$RAPOR/rapor.girdi" || return 2
+    yesil "  -> Reports/rapor.tsv"
+  fi
 }
 
 adim_etiket() {
-  local rapor="${1:-$RAPOR/rapor.tsv}" engel="${2:-}" anlik="${3:-}"
-  local -a anlik_arg=()
+  local rapor="$TARAMA/rapor.tsv" engel="${1:-}" anlik="$TARAMA/sozluk.yml"
   mavi "[2/10] sozluk.yml etiketleniyor (kaynak / mudahale / metinde)..."
   if [[ -n "$engel" ]]; then
     mavi "  ATLANDI: $engel"
     ADIM_ATLANDI=1
     return 1
   fi
-  if [[ ! -s "$rapor" ]]; then
-    kirmizi "  ATLANDI: rapor.tsv yok. Once './calistir.sh tarama' calistirin."
-    ADIM_ATLANDI=1
-    return 1
-  fi
-  if [[ -n "$anlik" ]]; then
-    if ! cmp -s -- "$SOZLUK" "$anlik"; then
-      kirmizi "  HATA: sözlük taramadan sonra değişti. Önce yeniden tarayın."
+  if [[ "$komut" == etiket ]]; then
+    if [[ ! -s "$RAPOR/rapor.tsv" || ! -s "$RAPOR/rapor.girdi" ]]; then
+      kirmizi "  Geçerli tarama raporu yok. Önce './calistir.sh tarama' çalıştırın."
+      return 1
+    fi
+    cp -- "$SOZLUK" "$anlik" && cp -- "$RAPOR/rapor.tsv" "$rapor" || return 2
+    if ! tarama_izi "$rapor" | cmp -s -- "$RAPOR/rapor.girdi" -; then
+      kirmizi "  HATA: girdiler veya rapor değişti. Önce './calistir.sh tarama' çalıştırın."
       return 2
     fi
-    anlik_arg=(--sozluk-anlik "$anlik")
   fi
-  yedekle || return 2
+  if ! cmp -s -- "$SOZLUK" "$anlik"; then
+    kirmizi "  HATA: sözlük taramadan sonra değişti. Önce yeniden tarayın."
+    return 2
+  fi
+  yedekle "$anlik" || return 2
   local kod=0
   python3 "$TOOLS/etiketle.py" \
     --sozluk "$SOZLUK" \
     --rapor "$rapor" \
-    --yerinde "${anlik_arg[@]}" || kod=$?
+    --yerinde --sozluk-anlik "$anlik" || kod=$?
   if ((kod != 0)); then
     # Eskiden cokse de "guncellendi" yaziyordu (26 Eki: sozluk.yml'de cift
     # 'aciklama' anahtari, DuplicateKeyError). Cagiran '|| ...' ile sardigi
     # icin set -e burada islemez; cikis kodu elle denetlenir.
-    kirmizi "  HATA: etiketle.py coktu, sozluk.yml YAZILMADI (yukaridaki hataya bakin)"
+    kirmizi "  HATA: etiketleme tamamlanamadı (çıkış $kod). Yedek yukarıda."
     return "$kod"
   fi
   yesil "  -> _data/sozluk.yml guncellendi"
@@ -486,7 +538,7 @@ adim_bicim_taban() {
   # gecmis" yapar. Uzerinde calisilan bir taslak varken yazilirsa o
   # taslagin hatalari da sessizce kabul edilir. Bu yuzden once soruluyor.
   local son
-  son=$(son_bolum_dosyasi || true)
+  son=$(son_bolum_numarasi || true)
   mavi "  en son bolum: ${son:-?} -- bu bolum hala taslaksa once onu bitirin."
   read -r -p "  Devam edilsin mi? [e/H] " cevap
   [[ "$cevap" == "e" || "$cevap" == "E" ]] || {
@@ -633,17 +685,17 @@ adim_bolum() {
 bolum_raporla() {
   local no="$1" dizin="${LOTM_BOLUM_RAPOR:-$RAPOR/bolum}" gecici kod=0
   local -a kodlar
-  mkdir -p "$dizin"
-  gecici=$(mktemp "$dizin/.Ch_$no.XXXXXX")
+  mkdir -p "$dizin" || return 2
+  gecici=$(mktemp "$dizin/.Ch_$no.XXXXXX") || return 2
   adim_bolum "$no" 2>&1 | tee "$gecici" &&
     kodlar=("${PIPESTATUS[@]}") || kodlar=("${PIPESTATUS[@]}")
   kod=${kodlar[0]}
-  if ((kodlar[1] != 0)); then
+  if ((kodlar[1] != 0)) || ! printf '\n[bolum cikis=%s]\n' "$kod" >>"$gecici" ||
+     ! mv -fT -- "$gecici" "$dizin/Ch_$no.txt"; then
     rm -f -- "$gecici"
     return 2
   fi
-  printf '\n[bolum cikis=%s]\n' "$kod" | tee -a "$gecici"
-  mv -f -- "$gecici" "$dizin/Ch_$no.txt"
+  printf '\n[bolum cikis=%s]\n' "$kod"
   return "$kod"
 }
 
@@ -664,20 +716,18 @@ adim_dogrula() {
   local aralik="${1:-}"
   if [[ -z "$aralik" ]]; then
     local son
-    son=$(son_bolum_dosyasi || true)
-    if [[ -z "$son" ]]; then
+    if ! son=$(son_bolum_numarasi); then
       kirmizi "  ATLANDI: $BOLUMLER icinde numarali bolum yok."
       ADIM_ATLANDI=1
       return 1
     fi
-    son=$((10#${son%.md}))
     aralik="$((son > 10 ? son - 9 : 1))-$son"
   fi
-  mkdir -p "$RAPOR/hazirlik"
+  mkdir -p "$RAPOR/hazirlik" || return 2
   python3 "$TOOLS/hazirla_dogrula.py" "$aralik" --cikti "$RAPOR/hazirlik/dogrulama.md" || return $?
   # Ozet tablo ve 'arama hatasi' sayisi; ayrinti dosyada.
   awk '/^\| [0-9]/ { print "  " $0 } /^## Kaçan — anahtar bu bölümde geçiyor/ { print "  " $0 }' \
-    "$RAPOR/hazirlik/dogrulama.md"
+    "$RAPOR/hazirlik/dogrulama.md" || return 2
   yesil "  -> Reports/hazirlik/dogrulama.md"
 }
 
@@ -739,182 +789,164 @@ adim_hazirla() {
   fi
 }
 
-# 'test' kontrol()'den once gelmeli: testler sozluk.yml ya da _chapters
-# olmadan da calisabilmeli.
-if [[ "${1:-}" == "test" ]]; then
-  adim_test
-  yesil "bitti."
-  exit 0
-fi
-
-# 'bolum' de kontrol()'den once: sozluk.yml ya da _chapters olmadan da
-# anlamli calisir, yalnizca ham metinlere ve sablona bakar.
-if [[ "${1:-}" == "bolum" ]]; then
-  no="${2:-}"
-  if [[ -z "$no" ]]; then
-    # Numara verilmezse _chapters'taki en son bolum: taslaklar orada
-    # yaziliyor, yani bu cogu zaman uzerinde calisilan bolumdur, degilse
-    # az once bitirilen.
-    son=$(son_bolum_dosyasi)
-    [[ -n "$son" ]] || {
-      kirmizi "kullanim: ./calistir.sh bolum [numara]"
-      exit 1
-    }
-    no=$((10#${son%.md}))
-    mavi "numara verilmedi -- en son bolum: $no"
-  else
-    [[ "$no" =~ ^[0-9]+$ ]] || {
-      kirmizi "kullanim: ./calistir.sh bolum [numara]"
-      exit 1
-    }
-    no=$((10#$no))
-  fi
-  bolum_raporla "$no"
-  yesil "bitti."
-  exit 0
-fi
-
-# 'once', 'duzelt', 'cevir', 'incele', 'sonra', 'kiyas', 'sayi' ve 'kaynak' kontrol()'den once: hepsi
-# kendi denetimini yapar ve yollarini kendisi bulur.
-#   once:   hazirlik + sablon denetimi (bkz. once.py)
-#   duzelt: yollarini lotm.py'den alir, KURU varsayilandir; --uygula once
-#           fark gosterir ve sorar, sonra yedekleyip yazar
-#   cevir:  sablonu once.py ile denetler, cevirir, bolumu yazar; --sonra ile
-#           sonra.py'yi kendisi cagirir (bkz. cevir.py)
-#   incele: 5_inceleme.md icin yerel inceleme sayfasi (bkz. inceleme_sunucu.py)
-#   sonra:  'bolum'u kendisi cagirir
-#   kiyas:  salt-okunur adimlarin ciktisini tabanla karsilastirir (bkz. kiyas.py)
-#   sayi:   Cincedeki sayilar Turkcede var mi (bkz. sayi_denetle.py)
-#   kaynak: Cince ve Ingilizce kaynak birbirine uyuyor mu (bkz. kaynak_denetle.py)
-case "${1:-}" in
-once | sablon | duzelt | cevir | incele | sonra | okuma | kiyas | sayi | kaynak)
-  case "$1" in
-  once) betik=once.py ;;
-  sablon) betik=sablon.py ;;
-  duzelt) betik=duzelt.py ;;
-  cevir) betik=cevir.py ;;
-  incele) betik=inceleme_sunucu.py ;;
-  sonra) betik=sonra.py ;;
-  okuma) betik=okuma.py ;;
-  kiyas) betik=kiyas.py ;;
-  sayi) betik=sayi_denetle.py ;;
-  kaynak) betik=kaynak_denetle.py ;;
-  esac
-  shift
-  python3 "$TOOLS/$betik" "$@"
-  exit $?
-  ;;
-esac
-
-kontrol
-case "${1:-hepsi}" in
-kontrol) adim_kontrol ;;
-tarama) adim_tarama ;;
-etiket) adim_etiket ;;
-denetim) adim_denetim ;;
-lint) adim_lint ;;
-bicim) adim_bicim ;;
-bicim-taban) adim_bicim_taban ;;
-sapka) adim_sapka ;;
-sapka-taban) adim_sapka_taban ;;
-toplu) adim_toplu ;;
-takvim) adim_takvim "${@:2}" ;;
-belgeler) adim_belgeler ;;
-kanca) adim_kanca ;;
-ciltler) adim_ciltler "${2:-}" ;;
-dogrula) adim_dogrula "${2:-}" ;;
-hazirla)
-  [[ "${2:-}" =~ ^[0-9]+$ ]] || {
-    kirmizi "kullanim: ./calistir.sh hazirla <bolum_no>"
-    exit 1
-  }
-  # 10#: "056" sekizlik sayilmasin, dosya adi Ch_56_... olsun.
-  adim_hazirla "$((10#$2))"
-  ;;
-hepsi)
-  if [[ "${2:-}" == "--otomatik" ]]; then
-    # Zinciri kendisi calistirir, ciktiyi saklar, sonra zincir_oku.py:
-    # kesin duzeltmeler (duzelt.py; takvim haric) + claude -p ile okuma ->
-    # Reports/haftalik/<tarih>.md. Geri kalan argumanlar zincir_oku'ya gider
-    # (--kuru, --model). Haftalik zamanlayici bunu cagirir.
-    haftalik="${LOTM_HAFTALIK:-$RAPOR/haftalik}"
-    shift 2
-    zincir_arg=()
-    for arg in "$@"; do
-      if [[ "$arg" == "--kuru" ]]; then
-        zincir_arg=(--kuru)
-        haftalik="$haftalik/kuru"
-        break
-      fi
-    done
-    mkdir -p "$haftalik"
-    cikti="$haftalik/$(date +%F)_zincir.txt"
-    bash "$TOOLS/calistir.sh" hepsi "${zincir_arg[@]}" 2>&1 | tee "$cikti" || exit $?
-    LOTM_HAFTALIK="$haftalik" python3 "$TOOLS/zincir_oku.py" "$cikti" "$@"
-    exit $?
-  fi
-  if [[ "${2:-}" == "--kuru" ]]; then HEPSI_KURU=1; fi
-  kos test adim_test || { ((ADIM_ATLANDI)) && mavi "  (testler atlandi, zincire devam)" || kirmizi "  (testler basarisiz, zincire devam)"; }
-  kos kontrol adim_kontrol || kirmizi "  (numaralandirma sorunlu, zincire yine de devam)"
+adim_hepsi() {
+  local etiket_engeli="" durum
+  kos test adim_test || true
+  kos kontrol adim_kontrol || true
   mavi "  basliklar ve yayin tarihleri..."
-  kos takvim adim_takvim || kirmizi "  (baslik/tarih hatasi var, yukariya bakin)"
-  tarama_klasoru=$(mktemp -d "$RAPOR/.tarama.XXXXXX")
-  trap 'rm -rf -- "$tarama_klasoru"' EXIT
-  tarama_raporu="$tarama_klasoru/rapor.tsv"
-  tarama_sozlugu="$tarama_klasoru/sozluk.yml"
-  cp -- "$SOZLUK" "$tarama_sozlugu"
-  etiket_engeli=""
-  if ! kos tarama adim_tarama "$tarama_raporu" "$tarama_sozlugu"; then
-    ((ADIM_ATLANDI)) && mavi "  (tarama atlandi, zincire devam)" || kirmizi "  (tarama basarisiz, zincire devam)"
+  kos takvim adim_takvim || true
+  if ! kos tarama adim_tarama; then
     etiket_engeli="bu çalıştırmanın geçerli tarama raporu yok."
   fi
   if ((HEPSI_KURU)); then etiket_engeli="--kuru: sözlüğe yazılmadı."; fi
-  kos etiket adim_etiket "$tarama_raporu" "$etiket_engeli" "$tarama_sozlugu" || {
-    ((ADIM_ATLANDI)) && mavi "  (etiketleme atlandi, zincire devam)" || kirmizi "  (etiketleme basarisiz, zincire devam)"
-  }
+  kos etiket adim_etiket "$etiket_engeli" || true
   # Her adim "|| ..." ile: set -e altinda bulgu bildiren (cikis 1) tek bir
   # adim zincirin GERI KALANINI sessizce keserdi. adim_denetim eskiden
   # boyle cagriliyordu; yayim_denetle bir sey buldugu anda lint, bicim,
   # sapka, toplu ve belgeler hic calismiyordu.
-  kos denetim adim_denetim || kirmizi "  (yayim denetimi bulgu bildirdi, yukariya bakin)"
-  kos lint adim_lint || mavi "  (lint bulgu bildirdi, yukariya bakin)"
-  kos bicim adim_bicim || kirmizi "  (bicim denetimi tabanda olmayan HATA buldu, yukariya bakin)"
-  kos sapka adim_sapka || { ((ADIM_ATLANDI)) && mavi "  (sapka taramasi atlandi)" || kirmizi "  (sapka taramasi basarisiz)"; }
-  kos toplu adim_toplu || { ((ADIM_ATLANDI)) && mavi "  (terim tutarliligi atlandi)" || kirmizi "  (terim tutarliligi basarisiz)"; }
-  kos belgeler adim_belgeler || kirmizi "  (belgelerde hata var, yukariya bakin)"
+  kos denetim adim_denetim || true
+  kos lint adim_lint || true
+  kos bicim adim_bicim || true
+  kos sapka adim_sapka || true
+  kos toplu adim_toplu || true
+  kos belgeler adim_belgeler || true
   mavi "[9/10] Arsivin cilt tablosu guncel mi..."
-  kos ciltler adim_ciltler || kirmizi "  (ciltler.yml geride: ./calistir.sh ciltler --yaz)"
+  kos ciltler adim_ciltler || true
   mavi "[10/10] Terim dokumu son bolumlerde dogru mu (hazirla_dogrula)..."
-  kos dogrula adim_dogrula || { ((ADIM_ATLANDI)) && mavi "  (dogrulama atlandi)" || kirmizi "  (dogrulama basarisiz)"; }
+  kos dogrula adim_dogrula || true
   ozet_yaz
-  # Opt-in: zincir varsayilan olarak hep 0 doner (--otomatik buna guvenir).
-  # Bulgu ve ATLANDI hata sayilmaz; yalniz HATA.
-  if [[ "${LOTM_HEPSI_KATI:-}" == 1 ]]; then
+  # Normal zincir bulguları raporlar. Katı kipte çalışamayan adım çıkışı değiştirir.
+  if ((HEPSI_KATI)) || [[ "${LOTM_HEPSI_KATI:-}" == 1 ]]; then
     for durum in "${OZ_DURUM[@]}"; do
       if [[ "$durum" == HATA ]]; then
-        kirmizi "LOTM_HEPSI_KATI=1: HATA veren adim var, cikis 1."
-        exit 1
+        kirmizi "Katı kip: HATA veren adım var, çıkış 1."
+        return 1
       fi
     done
   fi
-  ;;
-*)
-  echo "kullanim: ./calistir.sh [hepsi [--kuru|--otomatik [--kuru]]|test|kontrol|takvim|tarama|etiket|denetim|lint|bicim|bicim-taban|sapka|sapka-taban|toplu|belgeler|ciltler [--yaz]|dogrula [A-B]|kanca|hazirla N]"
-  echo "          ./calistir.sh bolum [numara]   (numarasiz: en son bolum)"
-  echo "          ./calistir.sh durum [numara]   (numarasız kullanımda işlem bekleyen ilk bölüm)"
-  echo "          ./calistir.sh kullanim        (Claude Code, Codex ve Antigravity kotaları)"
-  echo "          ./calistir.sh once <numara>    (ceviriden once: hazirlik + sablon denetimi)"
-  echo "          ./calistir.sh cevir <numara> [--sonra] [--hazirla|--kuru] [--model M]"
-  echo "          ./calistir.sh sonra <N|A-B|N,M> [--otomatik [adim...]] [--donem-yok] [--ses-ayari-yok] [--paralel N|oto]"
-  echo "          ./calistir.sh okuma <N|A-B|N,M> [--otomatik] [--zh-kontrol-yok] [--cift-okuma] [--paralel N|oto] [--kararlar]"
-  echo "          ./calistir.sh incele <numara|--okuma A-B|--dosya YOL>   (inceleme sayfasi, tarayicida)"
-  echo "          ./calistir.sh telefon [numara] [--adres IP]   (telefonda bölüm okuma ve düzenleme)"
-  echo "          ./calistir.sh kiyas [adim...] [--taban-yaz [--uzerine-yaz]] [--liste] [--seri]   (gercek korpusta cikti degisti mi?)"
-  echo "          ./calistir.sh sayi <N|A-B|N,M>   (Cincedeki sayilar Turkcede var mi)"
-  echo "          ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]   (Cince ve Ingilizce kaynak uyusuyor mu)"
-  echo "          ./calistir.sh duzelt [sapka|lint|bicim|belgeler|takvim|ciltler...] [--bolum N|A-B] [--uygula [--evet]]"
+}
+
+kullanim() {
+  cat <<'EOF'
+Kullanım: ./calistir.sh [komut] [seçenekler]
+
+Bakım
+  ./calistir.sh hepsi [--kuru] [--kati]    Tüm denetimler (komutsuz çağrı da hepsi)
+  ./calistir.sh hepsi --otomatik [--kuru] [--model M] [--motor MOTOR] [--sure S]
+  ./calistir.sh test [pytest seçenekleri]  Örnek: test -k test_calistir
+  ./calistir.sh kontrol | denetim | lint | bicim | sapka | toplu | belgeler
+  ./calistir.sh tarama | etiket            İngilizceyi tara, ardından sözlük etiketlerini yaz
+  ./calistir.sh bicim-taban | sapka-taban
+  ./calistir.sh takvim [--bolum N]
+  ./calistir.sh ciltler [--yaz] | dogrula [A-B] | kanca
+  ./calistir.sh duzelt [adım...] [--bolum N|A-B] [--uygula [--evet]]
+  ./calistir.sh kiyas [adım...] [--liste] [--taban-yaz]
+
+Bölüm ve çeviri
+  ./calistir.sh durum [N]                 Durum ve sıradaki komut
+  ./calistir.sh bolum [N]                 Tek bölümü denetle (varsayılan: son bölüm)
+  ./calistir.sh hazirla N | once N | sablon N
+  ./calistir.sh cevir N [--sonra] [--hazirla|--kuru] [--model M]
+  ./calistir.sh sonra N|A-B|N,M [--otomatik [adım...]]
+  ./calistir.sh okuma N|A-B|N,M [--otomatik] [--kararlar]
+  ./calistir.sh incele N|--okuma A-B|--dosya YOL
+  ./calistir.sh sayi N|A-B|N,M
+  ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]
+
+  ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
+  ./calistir.sh kullanim                 Model abonelik kotaları
+
+--kuru rapor üretir ve kaynak dosyalarına yazmayı atlar.
+--kati denetim adımı çalışamadığında çıkış 1 verir. --otomatik kipi zaten katıdır.
+Bir komutun seçenekleri için: ./calistir.sh komut --help
+EOF
+}
+
+kullanim_hatasi() {
+  printf 'HATA: %s\n' "$1" >&2
+  kullanim >&2
   exit 1
-  ;;
+}
+
+komut="${1-hepsi}"
+if (($#)); then shift; fi
+
+# Python komutları kendi seçeneklerini ve çalışma yollarını denetler.
+case "$komut" in
+  -h | --help | help) kullanim; exit 0 ;;
+  durum) exec python3 -B "$TOOLS/durum.py" "$@" ;;
+  telefon) exec python3 -B "$TOOLS/telefon_okur.py" "$@" ;;
+  kullanim) exec python3 -B "$TOOLS/kullanim.py" "$@" ;;
+  once | sablon | duzelt | cevir | sonra | okuma | kiyas) exec python3 "$TOOLS/$komut.py" "$@" ;;
+  incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
+  sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
+esac
+
+# Dizine veya dosyalara dokunmadan önce kullanımı doğrula.
+case "$komut" in
+  hepsi)
+    for secenek in "$@"; do
+      if [[ "$secenek" == --otomatik ]]; then
+        exec python3 "$TOOLS/zincir_oku.py" "$@"
+      fi
+    done
+    for secenek in "$@"; do
+      case "$secenek" in
+        -h | --help) kullanim; exit 0 ;;
+        --kuru) HEPSI_KURU=1 ;;
+        --kati) HEPSI_KATI=1 ;;
+        *) kullanim_hatasi "hepsi: bilinmeyen seçenek: $secenek" ;;
+      esac
+    done
+    ;;
+  takvim | test) ;;  # Alt komuta seçenek iletir.
+  bolum | hazirla | ciltler | dogrula | kontrol | denetim | lint | bicim | bicim-taban | sapka | sapka-taban | toplu | belgeler | kanca | tarama | etiket)
+    if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then kullanim; exit 0; fi
+    case "$komut" in
+      bolum | dogrula) (($# <= 1)) || kullanim_hatasi "$komut: tek argüman bekleniyor." ;;
+      hazirla) (($# == 1)) || kullanim_hatasi "hazirla: bölüm numarası gerekli." ;;
+      ciltler) (($# == 0)) || { (($# == 1)) && [[ "$1" == --yaz ]]; } ||
+        kullanim_hatasi "ciltler: yalnızca --yaz seçeneği kullanılabilir." ;;
+      *) (($# == 0)) || kullanim_hatasi "$komut: beklenmeyen argüman: $1" ;;
+    esac
+    ;;
+  *) kullanim_hatasi "Bilinmeyen komut: $komut" ;;
+esac
+
+case "$komut" in
+  bolum)
+    if (($# == 0)); then
+      if ! no=$(son_bolum_numarasi); then
+        kirmizi "HATA: $BOLUMLER içinde numaralı bölüm dosyası yok." >&2
+        exit 1
+      fi
+      mavi "numara verilmedi -- en son bolum: $no"
+    else
+      no=$(bolum_numarasi "$1") || kullanim_hatasi "bolum: geçersiz bölüm numarası: $1"
+    fi
+    bolum_raporla "$no"
+    ;;
+  test) adim_test "$@" ;;
+  takvim) adim_takvim "$@" ;;
+  hazirla)
+    no=$(bolum_numarasi "$1") || kullanim_hatasi "hazirla: geçersiz bölüm numarası: $1"
+    depo_dogrula
+    adim_hazirla "$no"
+    ;;
+  hepsi)
+    depo_dogrula
+    tarama_hazirla
+    adim_hepsi
+    ;;
+  tarama | etiket)
+    tarama_hazirla
+    "adim_$komut"
+    ;;
+  *)
+    depo_dogrula
+    # Yalnızca yukarıda tanınan bakım adımları buraya gelir.
+    "adim_${komut//-/_}" "$@"
+    ;;
 esac
 
 yesil "bitti."
