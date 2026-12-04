@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -235,6 +236,11 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
     monkeypatch.setenv("LOTM_MOTOR_SABLON", "antigravity")
     monkeypatch.setenv("LOTM_AGY_SABLON_IZIN", "gecersiz JSON")
     monkeypatch.setattr(M, "calistir", lambda *a, **kw: pytest.fail("model çağrıldı"))
+    cince = "带来灾祸、疾病和痛苦的邪恶者"
+    monkeypatch.setattr(SB, "kaynak_metni", lambda n: f"¶1\nZH: {cince}\nEN: A test")
+    monkeypatch.setattr(SB.yanki_adaylari.bolum, "kaynagi_getir", lambda k: {
+        267: SimpleNamespace(metin=f"第二百六十七章\n扮演的要求是，成为{cince}。"),
+    })
 
     def sadece_hazirlik(cmd, **kw):
         assert cmd[-3:] == [str(tmp_path / "once.py"), "86", "--sadece-hazirlik"]
@@ -251,14 +257,16 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
 
     assert SB.main(["86", "--manuel"]) == 0
     klasor = d["rapor"] / "Ch_86-manuel"
-    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler"}
+    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler", "yanki_adaylari.md"}
     ekler = {y.name: y.read_text(encoding="utf-8") for y in (klasor / "ekler").iterdir()}
     assert set(ekler) == {
         "kilavuzlar.txt", "sabit_cekirdek.txt", "kaynak.txt", "terim_dokumu.txt",
         "dizin_ve_ses_ozeti.txt", "yanki_defteri.txt", "onceki_bolum.txt", "words.txt",
         "Klein.txt", "Side_Character_Maps.txt",
     }
-    assert ekler["kaynak.txt"] == "===== GİRDİ: kaynak.md =====\n¶1\nZH: 你好\nEN: Hello\n"
+    assert ekler["kaynak.txt"] == f"===== GİRDİ: kaynak.md =====\n¶1\nZH: {cince}\nEN: A test\n"
+    assert "267 ¶1 (ZH)" in ekler["yanki_defteri.txt"]
+    assert "===== GİRDİ: yanki_adaylari.md =====" in ekler["yanki_defteri.txt"]
     for yol in [*SB.beceri_dosyalari(), *(y for _, y, _ in SB.girdiler(86, klasor) if y.is_file())]:
         belge = f"===== GİRDİ: {yol.name} =====\n{yol.read_text(encoding='utf-8')}"
         assert sum(belge in ek for ek in ekler.values()) == 1
@@ -267,6 +275,7 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
     assert str(tmp_path) not in istem
     assert "===== DOSYA: Ch_86_zh.tsv =====" in istem and SB.SOHBET_ISARETI in istem
     assert "`<previous_template>`: Ch_85.md (`onceki_bolum.txt`)" in istem
+    assert "`<echo_candidates>`: yanki_adaylari.md (`yanki_defteri.txt`)" in istem
     assert "`<review>`: 5_inceleme.md" in istem.split("Bulunamayanlar")[1]
     assert kurulu.read_text(encoding="utf-8") == "Kurulu şablon"
     assert (otomatik / "istem.md").read_text(encoding="utf-8") == "Otomatik istem"
@@ -276,6 +285,29 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
     assert not (klasor / "ekler" / "onceki_bolum.txt").exists()
     istem = (klasor / "istem.md").read_text(encoding="utf-8")
     assert "`<previous_template>`: Ch_85.md" in istem.split("Bulunamayanlar")[1]
+
+
+def test_yanki_adaylari_ortusen_dizeleri_birlestirir(tmp_path, monkeypatch):
+    yanki = SB.yanki_adaylari
+    asil = "非常危险，最高重视度，最高保密等级，不可打听，不可外传，不可描述，不可窥探"
+    kisa = asil.split("，", 1)[1]
+    tepki = "克莱恩仿佛在思考般微微点头"
+    kaynak = f"¶7\nZH: “{asil}。” / {tepki}。\nEN: A test"
+    monkeypatch.setattr(yanki.bolum, "kaynagi_getir", lambda k: {
+        12: SimpleNamespace(metin=asil),
+        212: SimpleNamespace(metin=f"有{kisa}。"),
+        474: SimpleNamespace(metin=f"“{asil}。”\n{tepki}。"),
+        1395: SimpleNamespace(metin=asil),
+    })
+    defter, kelimeler = tmp_path / "Echo_Notes.md", tmp_path / "words.md"
+    defter.write_text("# Yankı Defteri\n", encoding="utf-8")
+    kelimeler.write_text("# XII. Frozen Lines\n- **soru sorulamaz** — (不可打听) _19_\n", encoding="utf-8")
+    rapor = yanki.rapor(19, kaynak, defter, kelimeler)
+    assert rapor.count("\n## ") == 1 and "## 1. ¶7" in rapor
+    assert "212 ¶1 (ZH)" in rapor and "474 ¶1 (ZH)" in rapor
+    assert "- 12 ¶1 (ZH)" not in rapor
+    assert "1395 ¶1 (ZH)" not in rapor and tepki not in rapor
+    assert "Frozen Lines anahtarı: soru sorulamaz" in rapor
 
 
 def test_cakisan_bayraklar_reddedilir(capsys):

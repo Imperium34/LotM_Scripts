@@ -111,13 +111,13 @@ CODEX_MODEL = os.environ.get("LOTM_CODEX_MODEL", "")  # bos: codex'in varsayilan
 # antigravity; cift sadakatte ikinci okuyucu (sadakat2) codex. Secilen CLI
 # yoksa claude'a duser.
 VARSAYILAN_MOTOR = {
-    "okuma": "antigravity",
+    "okuma": "codex",
     "okuma2": "codex",
-    "donem": "antigravity",
-    "sadakat": "antigravity",
+    "donem": "codex",
+    "sadakat": "codex",
     "sadakat2": "codex",
-    "zh": "antigravity",
-    "duzeltme": "antigravity",
+    "zh": "codex",
+    "duzeltme": "codex",
     "triyaj": "claude",
     "birlestir": "claude",
 }
@@ -191,7 +191,9 @@ def codex_komutu(son_mesaj: Path) -> list:
     return komut
 
 
-def agy_komutu(girdi_dosyasi: Path, dosya_okur: bool = False, ayarlar: dict | None = None) -> list:
+def agy_komutu(
+    girdi_dosyasi: Path, dosya_okur: bool = False, ayarlar: dict | None = None
+) -> list:
     komut = _komut_bol(*MOTOR_KOMUTU["antigravity"])
     if ayarlar:  # 1 Ara: --settings yalniz bu oturum icin, kaydedilmez (izin kurallari)
         komut += ["--settings", json.dumps(ayarlar, ensure_ascii=False)]
@@ -203,8 +205,11 @@ def agy_komutu(girdi_dosyasi: Path, dosya_okur: bool = False, ayarlar: dict | No
     if dosya_okur:  # sablon: gorev baska yerel dosyalari okumayi gerektirir (30 Kas)
         izinli = ((ayarlar or {}).get("permissions") or {}).get("allow") or []
         komut_izinli = any(str(i).startswith("command(") for i in izinli)
-        komut_kurali = ("yalnız görevin izin verdiği komutları çalıştır" if komut_izinli
-                        else "kabuk komutu çalıştırma")
+        komut_kurali = (
+            "yalnız görevin izin verdiği komutları çalıştır"
+            if komut_izinli
+            else "kabuk komutu çalıştırma"
+        )
         istem = (
             f"{girdi_dosyasi} dosyasını baştan sona eksiksiz oku (uzunsa parça parça) ve "
             "içindeki görevi yap. Görevin saydığı dosyaları dosya okuma aracıyla okuyabilirsin; "
@@ -221,11 +226,17 @@ def agy_komutu(girdi_dosyasi: Path, dosya_okur: bool = False, ayarlar: dict | No
 
 def model_ve_efor(motor: str, model: str | None = None) -> tuple[str, str]:
     if motor == "claude":
-        return (model or os.environ.get("LOTM_MODEL", VARSAYILAN_MODEL),
-                os.environ.get("LOTM_EFOR", VARSAYILAN_EFOR))
+        return (
+            model or os.environ.get("LOTM_MODEL", VARSAYILAN_MODEL),
+            os.environ.get("LOTM_EFOR", VARSAYILAN_EFOR),
+        )
     if motor == "codex":
-        return os.environ.get("LOTM_CODEX_MODEL", CODEX_MODEL), os.environ.get("LOTM_CODEX_EFOR", CODEX_EFOR)
-    return os.environ.get("LOTM_AGY_MODEL", AGY_MODEL), os.environ.get("LOTM_AGY_EFOR", AGY_EFOR)
+        return os.environ.get("LOTM_CODEX_MODEL", CODEX_MODEL), os.environ.get(
+            "LOTM_CODEX_EFOR", CODEX_EFOR
+        )
+    return os.environ.get("LOTM_AGY_MODEL", AGY_MODEL), os.environ.get(
+        "LOTM_AGY_EFOR", AGY_EFOR
+    )
 
 
 def etkin_motor(motor: str, araclar=None) -> str:
@@ -236,15 +247,31 @@ def icerik_izi(metin: str) -> str:
     return hashlib.sha256(metin.encode("utf-8")).hexdigest()
 
 
-def cevap_ayari(girdi: str, istem: str, motor: str, model: str | None, *,
-                sistem: str = "", araclar=None) -> dict:
+def cevap_ayari(
+    girdi: str,
+    istem: str,
+    motor: str,
+    model: str | None,
+    *,
+    sistem: str = "",
+    araclar=None,
+) -> dict:
     motor = etkin_motor(motor, araclar)
     model, efor = model_ve_efor(motor, model)
-    komut = (claude_komutu(model, araclar) if motor == "claude"
-             else _komut_bol(*MOTOR_KOMUTU[motor]))
-    return {"girdi": icerik_izi(girdi), "istem": icerik_izi(istem), "sistem": icerik_izi(sistem),
-            "motor": motor, "model": model, "efor": efor,
-            "komut": icerik_izi(json.dumps(komut))}
+    komut = (
+        claude_komutu(model, araclar)
+        if motor == "claude"
+        else _komut_bol(*MOTOR_KOMUTU[motor])
+    )
+    return {
+        "girdi": icerik_izi(girdi),
+        "istem": icerik_izi(istem),
+        "sistem": icerik_izi(sistem),
+        "motor": motor,
+        "model": model,
+        "efor": efor,
+        "komut": icerik_izi(json.dumps(komut)),
+    }
 
 
 def ayar_yolu(cikti: Path) -> Path:
@@ -357,7 +384,11 @@ def calistir(
             agy_girdi.write_text(metin, encoding="utf-8")
             try:
                 p = subprocess.run(
-                    agy_komutu(agy_girdi.resolve(), dosya_okur=agy_dosya_okur, ayarlar=agy_ayarlar),
+                    agy_komutu(
+                        agy_girdi.resolve(),
+                        dosya_okur=agy_dosya_okur,
+                        ayarlar=agy_ayarlar,
+                    ),
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,

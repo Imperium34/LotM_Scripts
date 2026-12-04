@@ -407,9 +407,44 @@ def test_kati_bozuk_kural_dosyasini_bulgu_saymaz(depo_tam, betikler):
 def test_durum_depo_yokken_de_yazmadan_hazirligi_gosterir(tmp_path, betikler):
     sonuc = _calistir(betikler, tmp_path / "olmayan-proje", "durum", "61")
     assert sonuc.returncode == 0, sonuc.stderr
-    assert "şablon bekliyor" in sonuc.cikti
-    assert "Sıradaki  ./calistir.sh once 61" in sonuc.cikti
+    assert "terim dökümü eksik · ayrılmış dizin eksik" in sonuc.cikti
+    assert re.search(r"^Şablon\s+dosya eksik$", sonuc.cikti, re.M)
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh once 61$", sonuc.cikti, re.M)
     assert not (betikler / "Reports").exists()
+
+
+def test_durum_hazirlik_ve_sablon_denetiminde_eksik_ve_eskimisi_ayirir(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    sablonlar = kok / "Tools/Schemas"
+    sablonlar.mkdir(parents=True)
+    (sablonlar / "Ch_61.md").write_text("# Şablon\n", encoding="utf-8")
+    hazirlik = betikler / "Reports/hazirlik"
+    hazirlik.mkdir(parents=True)
+    dokum = hazirlik / "Ch_61_terimler.md"
+    dokum.write_text("# Terimler\n", encoding="utf-8")
+    os.utime(dokum, (1, 1))
+    (hazirlik / "ayrilmis_dizin.md").write_text("# Ayrılmışlar\n", encoding="utf-8")
+
+    sonuc = _calistir(betikler, kok, "durum", "61")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "terim dökümü eskimiş · ayrılmış dizin güncel" in sonuc.cikti
+    assert "Ch_61.md var · denetim raporu eksik" in sonuc.cikti
+
+    denetim = betikler / "Reports/once/Ch_61/sablon_denetimi.md"
+    denetim.parent.mkdir(parents=True)
+    denetim.write_text("0 HATA, 2 UYARI\n", encoding="utf-8")
+    os.utime(denetim, (1, 1))
+    sonuc = _calistir(betikler, kok, "durum", "61")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "Ch_61.md var · denetim raporu eskimiş" in sonuc.cikti
+
+    denetim.touch()
+    dokum.touch()
+    sonuc = _calistir(betikler, kok, "durum", "61")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "terim dökümü güncel · ayrılmış dizin güncel" in sonuc.cikti
+    assert "Ch_61.md var · denetim güncel (0 hata, 2 uyarı)" in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh cevir 61$", sonuc.cikti, re.M)
 
 
 def test_durum_numarasiz_acik_incelemeyi_bulur_ve_denetimi_atlar(tmp_path, betikler):
@@ -432,13 +467,82 @@ def test_durum_numarasiz_acik_incelemeyi_bulur_ve_denetimi_atlar(tmp_path, betik
     assert sonuc.returncode == 0, sonuc.stderr
     assert "# Bölüm 3\n" in sonuc.cikti
     assert "1 işaretsiz madde" in sonuc.cikti
-    assert "Sıradaki  ./calistir.sh incele 3" in sonuc.cikti
-    assert "denetim raporu" not in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh incele 3$", sonuc.cikti, re.M)
+    assert "Bölüm denetimi" not in sonuc.cikti
     assert not (betikler / "Reports").exists()
 
     sonuc = _calistir(betikler, kok, "durum", "2", ortam=ortam)
     assert sonuc.returncode == 0, sonuc.stderr
-    assert "Sıradaki  ./calistir.sh bolum 2" in sonuc.cikti
+    assert "tamamlandı · kararlar işlendi" in sonuc.cikti
+    assert re.search(r"^Bölüm denetimi\s+rapor eksik$", sonuc.cikti, re.M)
+    assert "Denetim komutu  ./calistir.sh bolum 2" in sonuc.cikti
+    assert "Sıradaki" not in sonuc.cikti
+
+
+def test_durum_inceleme_raporu_ve_kararlari_ayirir(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    (bolumler / "0001.md").write_text("---\ndate: 2000-01-01\n---\n\nMetin.\n", encoding="utf-8")
+    klasor = betikler / "Reports/sonra/Ch_1"
+    klasor.mkdir(parents=True)
+    (klasor / "DURUM.md").write_text(
+        "TAMAM   okuma\nBEKLIYOR   sadakat\nESKIMIS   triyaj\nHATA   dönem\n", encoding="utf-8")
+
+    sonuc = _calistir(betikler, kok, "durum", "1")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "inceleme dosyası eksik · son model koşusu (1 tamam, 1 çıktı bekliyor, 1 eskimiş, 1 hata)" in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh sonra 1 --otomatik$", sonuc.cikti, re.M)
+
+    inceleme = klasor / "5_inceleme.md"
+    acik = "## İnceleme\n### K1 · ¶1 · ÖNERİ · TEST\n✗ Metin.\n✓ Yeni metin.\n[x] kabul [ ] ret [ ] hep\n"
+    inceleme.write_text(acik + "Ön: önerilen kabul\n", encoding="utf-8")
+    sonuc = _calistir(betikler, kok, "durum")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "rapor hazır · 1 ön işaretli madde onay bekliyor" in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh incele 1$", sonuc.cikti, re.M)
+
+    inceleme.write_text(acik, encoding="utf-8")
+    sonuc = _calistir(betikler, kok, "durum")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "rapor hazır · 1 işaretli karar işlenmeyi bekliyor" in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh sonra 1 --kararlar$", sonuc.cikti, re.M)
+
+    inceleme.write_text(acik.replace("[ ] ret", "[x] ret"), encoding="utf-8")
+    sonuc = _calistir(betikler, kok, "durum")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert "rapor hazır · 1 çelişkili karar" in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh incele 1$", sonuc.cikti, re.M)
+
+
+@pytest.mark.parametrize(("kod", "eskimis", "beklenen", "yenile"), [
+    (0, True, "rapor eskimiş", True),
+    (0, False, "güncel · tamamlandı (çıkış 0", False),
+    (1, False, "güncel · bulgu var (çıkış 1", False),
+    (2, False, "son denetim başarısız (çıkış 2)", True),
+    (2, True, "rapor eskimiş · son denetim başarısız (çıkış 2)", True),
+])
+def test_durum_bolum_denetiminde_en_son_raporun_durumunu_gosterir(
+        tmp_path, betikler, kod, eskimis, beklenen, yenile):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    (bolumler / "0001.md").write_text("---\ndate: 2000-01-01\n---\n\nMetin.\n", encoding="utf-8")
+    eski = betikler / "Reports/bolum/Ch_1.txt"
+    eski.parent.mkdir(parents=True)
+    eski.write_text("[bolum cikis=0]\n", encoding="utf-8")
+    os.utime(eski, (1, 1))
+    yeni = betikler / "Reports/sonra/Ch_1/zincir.txt"
+    yeni.parent.mkdir(parents=True)
+    yeni.write_text(f"[bolum cikis={kod}]\n", encoding="utf-8")
+    if eskimis:
+        os.utime(yeni, (2, 2))
+
+    sonuc = _calistir(betikler, kok, "durum", "1")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert f"Bölüm denetimi  {beklenen}" in sonuc.cikti
+    assert f"({yeni})" in sonuc.cikti
+    assert ("Denetim komutu  ./calistir.sh bolum 1" in sonuc.cikti) == yenile
 
 
 def test_durum_numarasiz_ilk_eksik_ceviriyi_bulur(tmp_path, betikler):
@@ -451,4 +555,4 @@ def test_durum_numarasiz_ilk_eksik_ceviriyi_bulur(tmp_path, betikler):
     sonuc = _calistir(betikler, kok, "durum")
     assert sonuc.returncode == 0, sonuc.stderr
     assert "# Bölüm 2\n" in sonuc.cikti
-    assert "Sıradaki  ./calistir.sh once 2" in sonuc.cikti
+    assert re.search(r"^Sıradaki\s+\./calistir\.sh once 2$", sonuc.cikti, re.M)

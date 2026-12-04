@@ -13,8 +13,9 @@ Maddeler (inceleme_sunucu'nun ### K<n> bicimi; ¶ alani '-'):
     AD        H secenegi (F satiri bicimi); ayni adin iki secenegi birden kabul edilemez
     HARITA    ses haritasi boslugu -> Tools/Voice_Maps/Harita_Kuyrugu.md, karakter
               basligi altina '[N]' etiketiyle (23 Kas). Haritaya kullanici isler.
-    YANKI     G girisi -> Echo_Notes.md, siradaki numarayla; Donmus'taki her
-              tirnakli dize yayimlanmis metinde aynen gecmeli.
+    YANKI     G girisi -> Echo_Notes.md, siradaki numarayla. Donmus'taki
+              tirnakli dizelerden birinin yayimlanmis metinde harf buyuklugunden
+              bagimsiz olarak gecmesi yeterli.
 
 Hicbiri bolum yayimlanip 'sonra N --kararlar' islenmeden yazilmaz (21 Kas,
 kullanici: sablonda ya da ceviride degisen karsilik iki dosyada duzeltilmesin).
@@ -322,7 +323,8 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
         k += 1
         dikkat = ["Echo_Notes'ta aynı başlık var"] if baslik.lower() in yanki_basliklari else []
         bloklar.append(madde(k, "YANKI", baslik, "(yeni giriş)", blok,
-                             "Donmuş dizeler yayımlanmış metinde aranarak eklenir",
+                             "Donmuş dizelerden biri yayımlanmış metinde geçerse giriş eklenir "
+                             "(büyük ve küçük harf farkı gözetilmez)",
                              "sohbet.md G", dikkat))
     katmanlar.append(("3. Yankı defteri (G)", bloklar))
 
@@ -354,9 +356,9 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
     ust = [f"# {no}. bölüm — şablon önerileri", "",
            f"Kaynak: `Reports/sablon/Ch_{no}/sohbet.md`. ✓ satırı düzenlenebilir (e).",
            f"Uygula: `./calistir.sh sablon {no} --kararlar` (sayfada A). Hepsi bölüm yayımlanıp "
-           f"`sonra {no} --kararlar` işlendikten sonra yazılır; words.md satırının Türkçesi ve Yankı "
-           f"girişinin Donmuş dizeleri yayımlanmış metinde aranır, yoksa madde bekler. Şablonda ya da "
-           f"bölümde bir karşılığı değiştirdiyseniz ✓'yi burada bir kez düzeltin (e).", ""]
+           f"`sonra {no} --kararlar` işlendikten sonra yazılır. words.md satırının Türkçesi yayımlanmış "
+           "metinde aranır. Yankı girişi için Donmuş dizelerden birinin geçmesi yeterli. Şablonda ya da "
+           "bölümde bir karşılığı değiştirdiyseniz ✓'yi burada bir kez düzeltin (e).", ""]
     for ad, bl in katmanlar:
         ust += [f"## {ad} ({len(bl)})", ""] + [x for b_ in bl for x in (b_, "")]
     if notlar_sozluk:
@@ -458,16 +460,20 @@ def basliga_ekle(metin: str, baslik: str, satir: str) -> str | None:
 
 
 def donmus_eksik(blok: str, bolum: str) -> list:
+    """Donmus dizelerinden biri eslesirse bos, hicbiri eslesmezse eksik dizeler."""
     m = re.search(r"^- \*\*Donmuş:\*\*(.*)$", blok, re.M)
     if not m:
         return ["Donmuş satırı yok"]
     norm = lambda s: s.replace("’", "'").replace("‘", "'")  # noqa: E731
-    metin = norm(bolum)
+    metin = lotm.tr_kucult(norm(bolum))
     eksik = []
     for d in re.findall(r"\"([^\"]+)\"|“([^”]+)”", m.group(1)):
         d = norm((d[0] or d[1]).strip()).rstrip("-").rstrip(".")
-        if d and d not in metin:
-            eksik.append(d)
+        if not d:
+            continue
+        if lotm.tr_kucult(d) in metin:
+            return []
+        eksik.append(d)
     return eksik
 
 
@@ -496,6 +502,10 @@ def kararlar(no: int, klasor: Path) -> int:
     yayimli, bolum = bolum_durumu(no)
 
     for m in ms:
+        if m["kabul"] and m["ret"]:
+            sorunlar.append(f"K{m['k']}: çelişkili (kabul+ret)")
+            say["uygulanamadı"] += 1
+            continue
         if m["ret"]:
             say["reddedildi"] += 1
             continue
@@ -536,7 +546,7 @@ def kararlar(no: int, klasor: Path) -> int:
         elif m["sinif"] == "YANKI":
             eksik = donmus_eksik(m["yeni"], bolum)
             if eksik:
-                sorunlar.append(f"K{m['k']} ({m['kural']}): Donmuş dize yayımlanmış {no}'da yok: "
+                sorunlar.append(f"K{m['k']} ({m['kural']}) — Yayımlanmış {no}. bölümde Donmuş eşleşmesi yok. "
                                 + ", ".join(f"'{e}'" for e in eksik) + " (✓'yi düzeltin)")
                 say["uygulanamadı"] += 1
                 continue
@@ -546,6 +556,14 @@ def kararlar(no: int, klasor: Path) -> int:
             yanki = yanki.rstrip("\n") + "\n\n" + blok + "\n"
             say["yankı"] += 1
         yapilan[kimlik(m)] = f"K{m['k']} {m['sinif']} {m['kural']}"
+
+    if say["bekliyor"] or sorunlar:
+        for sorun in sorunlar:
+            print(f"  {sorun}")
+        if say["bekliyor"]:
+            print(f"  {say['bekliyor']} madde bekliyor: önce {no}. bölümün sonra kararlarını işleyin.")
+        print("HATA: şablon kararları uygulanmadı.")
+        return 1
 
     if kelimeler != k0 or yanki != y0 or kuyruk != q0:
         yedek = lotm.yedek_klasoru(f"sablon-oneri-{no}")
@@ -562,11 +580,6 @@ def kararlar(no: int, klasor: Path) -> int:
             lotm.atomik_yaz(KUYRUK, kuyruk)
         print(f"yedek: {yedek}")
     lotm.atomik_yaz(isaret, json.dumps(kayit, ensure_ascii=False, indent=1) + "\n")
-    for s in sorunlar:
-        print("  " + s)
-    if say["bekliyor"]:
-        print(f"  {say['bekliyor']} madde bekliyor: {no} yayımlanıp 'sonra {no} --kararlar' "
-              f"işlenince yeniden: ./calistir.sh sablon {no} --kararlar")
     print(f"words.md: {say['eklendi']} eklendi, {say['değişti']} değişti · Echo_Notes: {say['yankı']} eklendi, "
           f"{say['bekliyor']} bekliyor · harita kuyruğu: {say['harita']} eklendi · "
           f"{say['uygulanamadı']} uygulanamadı, {say['reddedildi']} ret")

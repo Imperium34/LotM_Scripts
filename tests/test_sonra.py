@@ -109,6 +109,53 @@ def test_uygula_yalniz_tek_eslesen_kesin():
     assert "2 kez" in karar[0]["neden"] and "0 kez" in karar[2]["neden"]
 
 
+def test_kesin_duzeltme_kaniti_yalniz_govdedeki_dizgiyi_dogrular():
+    asil = '---\ntitle: "Kapı, açıldı."\n---\n\nKlein, yürüdü.\n'
+    aday = {"eski": "Klein, yürüdü.", "yeni": "Klein yürüdü.", "kaynak": ["duzeltme"]}
+    assert S.kesin_duzeltme_kaniti(aday, asil, asil.replace(aday["eski"], aday["yeni"]))
+    assert not S.kesin_duzeltme_kaniti(dict(aday, kaynak=["triyaj"]), asil,
+                                       asil.replace(aday["eski"], aday["yeni"]))
+    assert not S.kesin_duzeltme_kaniti(dict(aday, yeni="Klein durdu."), asil,
+                                       asil.replace(aday["eski"], "Klein durdu."))
+    baslik = dict(aday, eski="Kapı, açıldı.", yeni="Kapı açıldı.", sinif="KESIN")
+    assert S.uygula(asil, [baslik])[0] == asil
+
+
+def test_son_adim_yalniz_dogrulanmis_govde_duzeltmesini_yazar(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(S, "RAPOR", tmp_path / "rapor")
+    monkeypatch.setattr(S, "BOLUMLER", tmp_path)
+    monkeypatch.setattr(S, "SABLONLAR", tmp_path / "sablonlar")
+    monkeypatch.setattr(S, "OTOMATIK", set())
+    monkeypatch.setenv("LOTM_YEDEK", str(tmp_path / "yedek"))
+    b = S.Bolum(60, 6000)
+    b.klasor.mkdir(parents=True)
+    asil = ('---\ntitle: "Bölüm 60: Kapı, açıldı"\n---\n\n'
+            "Klein, yürüdü.\n\nKlein durdu.\n")
+    b.dosya.write_text(asil)
+    beklenen = asil.replace("Klein, yürüdü.", "Klein yürüdü.")
+    # Düzeltme çıktısındaki başlık değişikliği de otomatik yazıma izin vermez.
+    (b.klasor / "3_duzeltme_cikti.md").write_text(
+        beklenen.replace("Kapı, açıldı", "Kapı açıldı"))
+    duzeltmeler = [
+        dict(p=1, sinif="KESIN", kaynak=["duzeltme"], kural="gereksiz virgül",
+             eski="Klein, yürüdü.", yeni="Klein yürüdü."),
+        dict(p=1, sinif="KESIN", kaynak=["duzeltme"], kural="çakışan noktalama",
+             eski="Klein, yürüdü.", yeni="Klein yürüdü!"),
+        dict(p=1, sinif="KESIN", kaynak=["duzeltme"], kural="başlık virgülü",
+             eski="Kapı, açıldı", yeni="Kapı açıldı"),
+    ]
+    (b.klasor / "5_birlestir_cikti.md").write_text(
+        json.dumps({"duzeltmeler": duzeltmeler, "bilgi": []}, ensure_ascii=False))
+
+    assert b.son_adim(kuru=False).startswith("1 kesin duzeltme uygulandi, 2 karar bekliyor")
+    assert b.dosya.read_text() == beklenen
+    inceleme = (b.klasor / "5_inceleme.md").read_text()
+    assert [u["yeni"] for u in S.uygulanan_oku(inceleme)] == ["Klein yürüdü."]
+    assert {k["yeni"] for k in S.inceleme_oku(inceleme)} == {"Klein yürüdü!", "Kapı açıldı"}
+
+
 def test_json_ayikla():
     assert S.json_ayikla('Not\n```json\n{"duzeltmeler": [], "bilgi": []}\n```\n') == {
         "duzeltmeler": [], "bilgi": []}
@@ -694,7 +741,9 @@ def test_kararlar_celiskili_ve_eski_esit_yeni(tmp_path, monkeypatch):
     md = md.replace("[ ] kabul   [ ] ret   [ ] hep", "[x] kabul   [ ] ret   [ ] hep", 1)
     (b.klasor / "5_inceleme.md").write_text(md, encoding="utf-8")
     sonuc = b.kararlari_isle(kuru=False)
-    assert "0 karar uygulandi" in sonuc and "çelişkili (kabul+ret): K1" in sonuc
+    assert sonuc.startswith("HATA:") and "çelişkili (kabul+ret): K1" in sonuc
+    assert not (b.klasor / S.KARARLAR_ISLENDI).exists()
+    assert not S.ISTATISTIK.exists()
     assert (bolumler / "0060.md").read_text(encoding="utf-8") == BOLUM
     assert not (tmp_path / "kararlar.md").exists()
 
@@ -886,8 +935,9 @@ def test_kuru_isaretli_incelemeye_onizleme_yazar(tmp_path, monkeypatch):
     b = S.Bolum(60, 6000)
     b.klasor.mkdir(parents=True)
     b.dosya.write_text(BOLUM)
+    (b.klasor / "3_duzeltme_cikti.md").write_text(BOLUM.replace("geldi;", "geldi."))
     (b.klasor / "5_birlestir_cikti.md").write_text(json.dumps({"duzeltmeler": [
-        {"sinif": "KESIN", "eski": "geldi;", "yeni": "geldi.", "p": 1},
+        {"sinif": "KESIN", "eski": "geldi;", "yeni": "geldi.", "p": 1, "kaynak": ["duzeltme"]},
         {"sinif": "KARAR", "eski": "Veli konuştu.", "yeni": "Veli sustu.", "p": 2},
     ], "bilgi": []}))
     dosyalar = [b.klasor / ad for ad in ("5_inceleme.md", S.UYGULANDI, S.KARARLAR_ISLENDI)]
@@ -918,7 +968,7 @@ def test_sonra_kararlar_editor_kaydi_varsa_isaretleri_korur(tmp_path, monkeypatc
     b = S.Bolum(60, 6000)
     b.klasor.mkdir(parents=True)
     b.dosya.write_text(BOLUM)
-    karar = {"sinif": "KARAR", "eski": "Veli konuştu.", "yeni": "Veli sustu.", "p": 2}
+    karar = {"sinif": "KARAR", "eski": "geldi; kapıyı", "yeni": "geldi. Kapıyı", "p": 1}
     canli = b.klasor / "5_inceleme.md"
     metin = S.inceleme_yaz(60, [], [karar], [], kuru=False).replace("[ ] kabul", "[x] kabul")
     canli.write_text(metin)

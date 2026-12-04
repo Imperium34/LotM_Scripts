@@ -49,7 +49,7 @@ sys.path.insert(0, str(BETIKLER))
 
 import motorlar  # noqa: E402
 import sonra as S  # noqa: E402
-from karar_yazimi import karar_yazimi, madde_anahtari, degistir  # noqa: E402
+from karar_yazimi import karar_yazimi, madde_anahtari, degistir, otomatik_yaz  # noqa: E402
 from turkce import tr_kucult  # noqa: E402
 
 RAPOR = Path(os.environ.get("LOTM_OKUMA_RAPOR") or BETIKLER / "Reports" / "okuma")
@@ -340,6 +340,21 @@ def _bulgular_bolumu(cikti: str) -> str:
     bas = m2.end() if m2 else 0
     m3 = re.search(r"(?m)^(?:(?:#{1,4}\s*)|(?:\*\*))(?:\(3\)|3\.)\s*", cikti[bas:])
     return cikti[bas:bas + m3.start()] if m3 else cikti[bas:]
+
+
+def okuma_bicimi_gecerli(cikti: str) -> bool:
+    govde = _bulgular_bolumu(cikti)
+    bulgu = False
+    for satir in govde.splitlines():
+        if BULGU_BASLIK.match(satir):
+            bulgu = True
+        elif bulgu:
+            icerik = re.sub(r"^(?:>\s*)+", "", satir.strip()).strip()
+            if SATIR_X.match(icerik) or SATIR_NOT.match(icerik):
+                return True
+    return bool(re.search(
+        r"^\s*(?:[-*] +)?[_*]*bulgu (?:yok|bulunmadı|bulunamadı)[.!]?[_*]*\s*$",
+        govde, re.M | re.I))
 
 
 def okuma_ayristir(cikti: str, bolum_metni: str, no: int, motor: str | None = None) -> tuple[list, list, list]:
@@ -727,7 +742,8 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
         for c_yol, mt in hedefler:
             ad = "okuma" if c_yol == cikti else "okuma2"
             model_acik = ad in acik or bool(os.environ.get(f"LOTM_MOTOR_{ad.upper()}"))
-            if not S.model_guncel(girdi, c_yol, mt, a.model, acik_motor=model_acik):
+            if (not S.model_guncel(girdi, c_yol, mt, a.model, acik_motor=model_acik)
+                    or not okuma_bicimi_gecerli(c_yol.read_text(encoding="utf-8"))):
                 if not S.yurut(girdi, c_yol, a.model, a.sure, None, mt):
                     basarisiz.append(c_yol.name)
         if basarisiz:
@@ -741,7 +757,10 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
     listeler = []
     for c_yol, mt in hedefler:
         gercek_m = motorlar.cikti_motoru(c_yol, "") or motorlar.etiket_oku(c_yol) or mt
-        bs, ss, gs = okuma_ayristir(c_yol.read_text(encoding="utf-8"), bolum_metni, no, gercek_m)
+        cevap = c_yol.read_text(encoding="utf-8")
+        if not okuma_bicimi_gecerli(cevap):
+            return 1, f"HATA: geçersiz okuma çıktısı: {c_yol}"
+        bs, ss, gs = okuma_ayristir(cevap, bolum_metni, no, gercek_m)
         listeler.append((gercek_m, bs, ss, gs))
     bulgular, sadakat, _ = cift_okuma_birlestir(listeler)
 
@@ -809,7 +828,10 @@ def birlesik_inceleme_kur(nolar: list[int], etiket: str, zh_kontrol: bool, cift_
         listeler = []
         for c_yol, mt in hedefler:
             gercek_m = motorlar.cikti_motoru(c_yol, "") or motorlar.etiket_oku(c_yol) or mt
-            bs, ss, gs = okuma_ayristir(c_yol.read_text(encoding="utf-8"), asil, no, gercek_m)
+            cevap = c_yol.read_text(encoding="utf-8")
+            if not okuma_bicimi_gecerli(cevap):
+                return 1, f"HATA: geçersiz okuma çıktısı: {c_yol}"
+            bs, ss, gs = okuma_ayristir(cevap, asil, no, gercek_m)
             listeler.append((gercek_m, bs, ss, gs))
         bulgular, sadakat, bilgi = cift_okuma_birlestir(listeler)
 
@@ -863,29 +885,27 @@ def birlesik_inceleme_kur(nolar: list[int], etiket: str, zh_kontrol: bool, cift_
         S.lotm.atomik_yaz(inceleme, ic)
         return 0, f"kuru: {len(tum_uygulanan)} otomatik uygulanirdi, {len(tum_karar)} karar -> {inceleme}"
 
-    if anlik:
-        try:
-            S.lotm.bolumleri_yaz(S.BOLUMLER, anlik,
-                                 {yol: yeni for yol, _, yeni in degisen_dosyalar.values()},
-                                 etiket=f"okuma-{etiket}")
-        except S.lotm.BolumYazmaHatasi as e:
-            return 1, f"HATA: {e}"
-    S.lotm.atomik_yaz(inceleme, ic)
-    if degisen_dosyalar:
-        fark_satir = []
-        for no, (dosya, asil, yeni) in sorted(degisen_dosyalar.items()):
-            fark_satir.extend(difflib.unified_diff(
-                asil.strip().splitlines(), yeni.strip().splitlines(),
-                f"{dosya.name} (simdiki)", f"{dosya.name} (okuma)", lineterm="", n=0))
-        (hedef_klasor / "uygulanan.diff").write_text(
-            "\n".join(fark_satir) + ("\n" if fark_satir else ""), encoding="utf-8")
-
-    isaret.write_text(json.dumps({
-        "zaman": time.strftime("%Y-%m-%d %H:%M"),
-        "bolumler": nolar,
-        "uygulanan": len(tum_uygulanan),
-        "karar": len(tum_karar),
-    }, ensure_ascii=False), encoding="utf-8")
+    fark_satir = []
+    for no, (dosya, asil, yeni) in sorted(degisen_dosyalar.items()):
+        fark_satir.extend(difflib.unified_diff(
+            asil.strip().splitlines(), yeni.strip().splitlines(),
+            f"{dosya.name} (simdiki)", f"{dosya.name} (okuma)", lineterm="", n=0))
+    raporlar = {
+        inceleme: ic,
+        hedef_klasor / "uygulanan.diff": "".join(s + "\n" for s in fark_satir),
+        isaret: json.dumps({
+            "zaman": time.strftime("%Y-%m-%d %H:%M"),
+            "bolumler": nolar,
+            "uygulanan": len(tum_uygulanan),
+            "karar": len(tum_karar),
+        }, ensure_ascii=False),
+    }
+    try:
+        otomatik_yaz(inceleme, S.BOLUMLER, anlik,
+                     {yol: yeni for yol, _, yeni in degisen_dosyalar.values()},
+                     raporlar, etiket=f"okuma-{etiket}")
+    except (OSError, ValueError) as e:
+        return 1, f"HATA: {e}"
     return 0, (f"{len(tum_uygulanan)} otomatik uygulandi ({len(degisen_dosyalar)} bolum), "
                f"{len(tum_karar)} karar bekliyor -> {inceleme}")
 
@@ -921,6 +941,8 @@ def karar_gruplari(inc_metin, varsayilan_no=None):
     for s in secimler:
         bno = s.get("bolum") or varsayilan_no
         if bno is None:
+            if s["kabul"] or s["ret"]:
+                raise ValueError(f"K{s['k']}: bölüm numarası eksik")
             continue
         sec_by_b.setdefault(bno, []).append(s)
     uyg_by_b: dict[int, list] = {}
@@ -928,6 +950,8 @@ def karar_gruplari(inc_metin, varsayilan_no=None):
     for u in onceki:
         bno = u.get("bolum") or varsayilan_no
         if bno is None:
+            if u["geri"]:
+                raise ValueError(f"U{u['i']}: bölüm numarası eksik")
             continue
         uyg_by_b.setdefault(bno, []).append(u)
         if u["otomatik"] and u["geri"] is not None:
@@ -951,6 +975,9 @@ def _kararlari_isle(etiket, nolar, kuru, inceleme, yazim):
         yol = S.BOLUMLER / f"{bno:04d}.md"
         anlik[yol] = S.lotm.dosya_anlik(yol)
         if anlik[yol] is None:
+            if (any(s["kabul"] or s["ret"] for s in sec_by_b.get(bno, []))
+                    or any(u["geri"] for u in uyg_by_b.get(bno, []))):
+                bulunamayan.append(f"bölüm {bno} yok")
             continue
         asil = anlik[yol].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         metin = asil
@@ -965,7 +992,7 @@ def _kararlari_isle(etiket, nolar, kuru, inceleme, yazim):
             if durum == "uygulandi":
                 geri_alinan.append(f"U{u['i']}")
                 maddeler[yol].append(anahtar)
-            elif durum == "bulunamadi":
+            elif durum == "bulunamadi" or not u["yeni"]:
                 geri_yok.append(f"U{u['i']}")
         for s in sec_by_b.get(bno, []):
             if s["kabul"] and s["ret"]:
@@ -987,6 +1014,12 @@ def _kararlari_isle(etiket, nolar, kuru, inceleme, yazim):
         if metin != asil:
             degisen[bno] = (yol, metin)
 
+    if bulunamayan or celiskili or geri_yok:
+        return "HATA: kararlar uygulanmadı — " + ", ".join([
+            *(f"{k} bulunamadı" for k in bulunamayan),
+            *(f"{k} çelişkili (kabul+ret)" for k in celiskili),
+            *(f"{i} geri alınamadı" for i in geri_yok),
+        ])
     if not kuru:
         if anlik:
             try:
@@ -1017,10 +1050,7 @@ def _kararlari_isle(etiket, nolar, kuru, inceleme, yazim):
 
     sonuc = (f"{len(uygulanan)} karar uygulandi ({len(degisen)} bolum), "
              f"{len(defter)} kalici karar deftere yazildi"
-             + (f", {len(geri_alinan)} uygulanan geri alindi" if geri_alinan else "")
-             + (f"; metinde bulunamayan: {', '.join(bulunamayan)}" if bulunamayan else "")
-             + (f"; çelişkili (kabul+ret): {', '.join(celiskili)}" if celiskili else "")
-             + (f"; geri alinamayan: {', '.join(geri_yok)}" if geri_yok else ""))
+             + (f", {len(geri_alinan)} uygulanan geri alindi" if geri_alinan else ""))
     return ("kuru: " if kuru else "") + sonuc
 
 
@@ -1182,6 +1212,14 @@ def main(argv=None) -> int:
         return k
 
     hedef_isaret = RAPOR / etiket / UYGULANDI
+    if not a.kuru and hedef_isaret.parent.exists():
+        try:
+            if otomatik_yaz(hedef_isaret.parent / "inceleme.md", S.BOLUMLER, etiket=f"okuma-{etiket}"):
+                print("yarım kalan otomatik yazım tamamlandı")
+                return 0
+        except (OSError, ValueError) as e:
+            print(f"HATA: {e}")
+            return 1
     if hedef_isaret.exists() and not (a.yeniden or a.bastan or a.kuru):
         print(f"{etiket} incelemesi zaten hazir ({hedef_isaret.read_text(encoding='utf-8')}).")
         print(f"  inceleme: {RAPOR / etiket / 'inceleme.md'}")

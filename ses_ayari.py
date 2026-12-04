@@ -510,7 +510,8 @@ def bolum_isle(no: int, a, otomatik: bool) -> str:
                 motor = S.motor_sec("ses_ayari", {"ses_ayari": a.motor} if getattr(a, "motor", None) else None)
                 motor_acik = bool(a.motor or os.environ.get("LOTM_MOTOR_SES_AYARI"))
                 if not S.model_guncel(girdi, cikti, motor, a.model, acik_motor=motor_acik):
-                    S.yurut(girdi, cikti, a.model, a.sure, motor=motor)
+                    if not S.yurut(girdi, cikti, a.model, a.sure, motor=motor):
+                        return "HATA: doruk modeli çalışmadı"
             d = S.durum(girdi, cikti)
             notlar.append(f"doruk: {d} {girdi.name} -> {cikti.name}")
             if d == "TAMAM":
@@ -540,36 +541,49 @@ def kararlari_isle(no: int, dosya: Path, klasor: Path, kuru: bool) -> str:
     inceleme = klasor / "inceleme.md"
     if not inceleme.exists():
         return "YOK: inceleme.md"
-    if (klasor / "uygulandi.json").exists():
+    isaret = klasor / "uygulandi.json"
+    if isaret.is_file() and isaret.stat().st_mtime_ns >= inceleme.stat().st_mtime_ns:
         return "zaten uygulanmış (uygulandi.json)"
-    secimler = S.inceleme_oku(inceleme.read_text(encoding="utf-8"))
-    asil = dosya.read_text(encoding="utf-8")
+    try:
+        with S.karar_yazimi(inceleme, kuru) as yazim:
+            return _kararlari_isle(no, dosya, klasor, kuru, yazim)
+    except (OSError, ValueError, KeyError) as e:
+        return f"HATA: {e}"
+
+
+def _kararlari_isle(no, dosya, klasor, kuru, yazim):
+    secimler = S.inceleme_oku(yazim.metin)
+    anlik = dosya.read_bytes()
+    asil = anlik.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     metin, uygulanan, bulunamayan, celiskili, defter = asil, [], [], [], []
+    maddeler = []
     for s in secimler:
         if s["kabul"] and s["ret"]:
             celiskili.append(s["k"])
             continue
         if s["kabul"]:
-            if metin.count(s["eski"]) == 1:
-                metin = metin.replace(s["eski"], s["yeni"], 1)
-                uygulanan.append(s["k"])
-            else:
-                bulunamayan.append(s["k"])
+            anahtar = S.madde_anahtari(no, s)
+            if anahtar not in yazim.uygulanan:
+                metin, durum = S.degistir(metin, s["eski"], s["yeni"])
+                if durum == "uygulandi":
+                    uygulanan.append(s["k"])
+                    maddeler.append(anahtar)
+                elif durum == "bulunamadi":
+                    bulunamayan.append(s["k"])
         if s["hep"] and (s["kabul"] or s["ret"]):
             defter.append(f"- {'kabul' if s['kabul'] else 'ret'} · {s['kural']} — örnek: "
                           f"«{S.tek_satir(s['eski'])}» → «{S.tek_satir(s['yeni'])}» ({no}. bölüm ¶{s['p']})")
-    sonuc = (f"{len(uygulanan)} uygulandı, {len(defter)} kalıcı karar"
-             + (f"; metinde bulunamayan: {', '.join('K%d' % k for k in bulunamayan)}" if bulunamayan else "")
-             + (f"; çelişkili (kabul+ret): {', '.join('K%d' % k for k in celiskili)}" if celiskili else ""))
+    if bulunamayan or celiskili:
+        liste = [*(f"K{k} bulunamadı" for k in bulunamayan),
+                 *(f"K{k} çelişkili (kabul+ret)" for k in celiskili)]
+        return "HATA: 0 uygulandı; " + ", ".join(liste)
+    sonuc = f"{len(uygulanan)} uygulandı, {len(defter)} kalıcı karar"
     if kuru:
         return "kuru: " + sonuc
-    if uygulanan:
-        yedek = S.lotm.yedek_klasoru("ses_ayari")
-        yedek.mkdir(parents=True, exist_ok=True)
-        (yedek / dosya.name).write_text(asil, encoding="utf-8")
-        S.lotm.atomik_yaz(dosya, metin)
+    yazim.yaz(dosya.parent, {dosya: anlik}, {dosya: metin} if metin != asil else {},
+              {dosya: maddeler}, etiket="ses_ayari")
+    if metin != asil:
         S.fark_yaz(asil, metin, klasor / "uygulanan.diff", dosya.name)
-        sonuc += f"; yedek {yedek}"
     if defter:
         eski_defter = S.KARARLAR.read_text(encoding="utf-8") if S.KARARLAR.exists() else ""
         var = {(m.group(1), m.group(3), m.group(4)) for m in
@@ -584,10 +598,8 @@ def kararlari_isle(no: int, dosya: Path, klasor: Path, kuru: bool) -> str:
         ayir = "\n" if eski_defter and not eski_defter.endswith("\n") else ""
         with S.KARARLAR.open("a", encoding="utf-8") as f:
             f.write(bas + ayir + "\n".join(defter) + "\n")
-    (klasor / "uygulandi.json").write_text(json.dumps(
-        {"zaman": time.strftime("%Y-%m-%d %H:%M"), "uygulanan": uygulanan,
-         "bulunamayan": bulunamayan, "celiskili": celiskili}, ensure_ascii=False),
-        encoding="utf-8")
+    S.lotm.atomik_yaz(klasor / "uygulandi.json", json.dumps(
+        {"zaman": time.strftime("%Y-%m-%d %H:%M"), "uygulanan": uygulanan}, ensure_ascii=False))
     return sonuc
 
 

@@ -90,7 +90,7 @@ BETIKLER = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETIKLER))
 KOK = Path(os.environ.get("LOTM_KOK") or BETIKLER.parent)
 import lotm  # noqa: E402  (ortak: yedek_klasoru, bolum_listesi, cekirdek_istem)
-from karar_yazimi import karar_yazimi, madde_anahtari, degistir  # noqa: E402
+from karar_yazimi import karar_yazimi, madde_anahtari, degistir, otomatik_yaz  # noqa: E402
 import motorlar  # noqa: E402
 from motorlar import (VARSAYILAN_MODEL, VARSAYILAN_EFOR, claude_komutu, claude_calistir,  # noqa: E402,F401
                       MOTORLAR, MOTOR_KOMUTU, AGY_EFOR, AGY_MODEL, CODEX_EFOR, CODEX_MODEL,
@@ -361,11 +361,8 @@ def bosluk(s: str) -> str:
 
 def front_matter_ayir(metin: str) -> str:
     """Front matter haric govde."""
-    if metin.startswith("---"):
-        son = metin.find("\n---", 3)
-        if son != -1:
-            return metin[son + 4:]
-    return metin
+    baslik = re.match(r"\A\ufeff?---[ \t]*\n(?:.*\n)*?---[ \t]*(?:\n|\Z)", metin)
+    return metin[baslik.end():] if baslik else metin
 
 
 def tr_bloklari(metin: str) -> list:
@@ -545,14 +542,17 @@ def duzeltilmis_bolum(cikti: str) -> str | None:
     return metin + "\n"
 
 
-def fark_yaz(asil: str, yeni: str, yol: Path, ad: str) -> int:
-    """Birlesik fark; degisen paragraf sayisini dondurur."""
+def fark_metni(asil: str, yeni: str, ad: str) -> str:
     import difflib
-    a, b = asil.strip().splitlines(), yeni.strip().splitlines()
-    satirlar = list(difflib.unified_diff(a, b, f"{ad} (simdiki)", f"{ad} (duzeltme)",
-                                         lineterm="", n=0))
-    yol.write_text("\n".join(satirlar) + ("\n" if satirlar else ""), encoding="utf-8")
-    return sum(1 for s in satirlar if s.startswith("-") and not s.startswith("---"))
+    satirlar = difflib.unified_diff(asil.strip().splitlines(), yeni.strip().splitlines(),
+                                    f"{ad} (simdiki)", f"{ad} (duzeltme)", lineterm="", n=0)
+    return "".join(s + "\n" for s in satirlar)
+
+
+def fark_yaz(asil: str, yeni: str, yol: Path, ad: str) -> int:
+    metin = fark_metni(asil, yeni, ad)
+    lotm.atomik_yaz(yol, metin)
+    return sum(1 for s in metin.splitlines() if s.startswith("-") and not s.startswith("---"))
 
 
 # ------------------------------------------------------------------ birlestirme
@@ -636,12 +636,16 @@ def uygula(metin: str, duzeltmeler: list, oran: float = KESIN_ORAN, kesin_yok: b
     birden fazla gecen KARAR'a duser; sebebi 'not'a yazilir. Cumleyi 'oran'dan
     fazla degistiren (benzerlik < oran) ve kesin_yok iken hepsi de KARAR'a duser.
     """
+    govde = front_matter_ayir(metin)
+    ust = metin[:len(metin) - len(govde)]
     uygulanan, karar = [], []
     for d in map(alanlari_tamamla, duzeltmeler):
         if d.get("sinif") != "KESIN":
             karar.append(d)
             continue
-        n = metin.count(d["eski"]) if d.get("eski") else 0
+        eski = d["eski"]
+        ilk = govde.find(eski) if eski else -1
+        n = 0 if ilk < 0 else 1 if govde.find(eski, ilk + 1) < 0 else 2
         if n != 1 or d["eski"] == d.get("yeni"):
             d = dict(d, sinif="KARAR",
                      neden=(d.get("neden", "") + f" [otomatik uygulanmadı: metinde {n} kez]").strip())
@@ -652,9 +656,27 @@ def uygula(metin: str, duzeltmeler: list, oran: float = KESIN_ORAN, kesin_yok: b
                      else f"büyük değişiklik, benzerlik {benzerlik(d['eski'], d['yeni']):.2f} < {oran}")
             karar.append(dict(d, sinif="KARAR", neden=(d.get("neden", "") + f" [{neden}]").strip()))
             continue
-        metin = metin.replace(d["eski"], d["yeni"], 1)
+        govde = govde.replace(d["eski"], d["yeni"], 1)
         uygulanan.append(d)
-    return metin, uygulanan, karar
+    return ust + govde, uygulanan, karar
+
+
+def kesin_duzeltme_kaniti(d: dict, asil: str, duzeltilmis: str, supheli=()) -> bool:
+    """Yalnız düzeltme geçişindeki, sözcükleri koruyan birebir dizgi değişiklikleri."""
+    if set(d.get("kaynak", [])) != {"duzeltme"} or OKLUK.search(d.get("neden", "")):
+        return False
+    eski, yeni = d["eski"], d["yeni"]
+    if not yeni or bozuk_oneri(eski, yeni) or re.search(r"\[BELİRSİZ|\[DURUM NOTU\]|^#{1,6} ", yeni, re.M):
+        return False
+    # Sayı ve kelimelerin içindeki kesme, tire ve ondalık ayırıcılar korunur.
+    token = r"\w+(?:[.'’,-]\w+)*"
+    if re.findall(token, eski.lower()) != re.findall(token, yeni.lower()):
+        return False
+    paragraflar = [(i, p) for i, p in enumerate(tr_bloklari(asil), 1) if eski in p]
+    if len(paragraflar) != 1:
+        return False
+    no, paragraf = paragraflar[0]
+    return no not in supheli and paragraf.replace(eski, yeni, 1) in tr_bloklari(duzeltilmis)
 
 
 def tek_satir(s: str) -> str:
@@ -1810,10 +1832,16 @@ class Bolum:
         if anlik is None:
             anlik = self.dosya.read_bytes()
         asil = anlik.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        for d in veri.get("duzeltmeler", []):
-            if d.get("sinif") == "KESIN" and (
-                    d.get("sadakat_motor") or "okuma 1.6" in aileler(d.get("kural", ""))):
+        duzeltme = self.klasor / "3_duzeltme_cikti.md"
+        ham_duzeltme = duzeltme.read_text(encoding="utf-8") if duzeltme.is_file() else ""
+        kanit = duzeltilmis_bolum(ham_duzeltme)
+        supheli = {int(no) for no in re.findall(r"^\s*(?:[-*] +)?¶(\d+)\b[^\n]*ŞÜPHELİ", ham_duzeltme, re.M)}
+        for d in veri["duzeltmeler"]:
+            d.pop("otomatik", None)
+            if d["sinif"] == "KESIN" and (
+                    not kanit or not kesin_duzeltme_kaniti(d, asil, kanit, supheli)):
                 d["sinif"] = "KARAR"
+                d["neden"] = (d.get("neden", "") + " [otomatik dizgi düzeltmesi doğrulanamadı]").strip()
         yayimli = self.yayimlandi()
         if yayimli:
             # Eski sablona geri bildirim: o sablon bir daha kullanilmaz.
@@ -1841,18 +1869,17 @@ class Bolum:
             lotm.atomik_yaz(inceleme, metin)
             return f"kuru: {len(uygulanan)} uygulanirdi, {len(karar)} karar -> {inceleme.name}"
         metin = inceleme_katmanla(metin)
+        raporlar = {inceleme: metin,
+                    self.klasor / "5_uygulanan.diff": fark_metni(asil, yeni, self.dosya.name),
+                    self.klasor / UYGULANDI: json.dumps(
+                        {"zaman": time.strftime("%Y-%m-%d %H:%M"), "uygulanan": len(uygulanan),
+                         "karar": len(karar)}, ensure_ascii=False)}
         try:
-            lotm.bolumleri_yaz(self.dosya.parent, {self.dosya: anlik},
-                               {self.dosya: yeni} if uygulanan else {},
-                               etiket=f"sonra-Ch_{self.no}")
-        except lotm.BolumYazmaHatasi as e:
+            otomatik_yaz(inceleme, self.dosya.parent, {self.dosya: anlik},
+                         {self.dosya: yeni} if uygulanan else {}, raporlar,
+                         etiket=f"sonra-Ch_{self.no}")
+        except (OSError, ValueError) as e:
             return f"HATA: {e}"
-        lotm.atomik_yaz(inceleme, metin)
-        if uygulanan:
-            fark_yaz(asil, yeni, self.klasor / "5_uygulanan.diff", self.dosya.name)
-        (self.klasor / UYGULANDI).write_text(json.dumps(
-            {"zaman": time.strftime("%Y-%m-%d %H:%M"), "uygulanan": len(uygulanan),
-             "karar": len(karar)}, ensure_ascii=False), encoding="utf-8")
         return f"{len(uygulanan)} kesin duzeltme uygulandi, {len(karar)} karar bekliyor -> 5_inceleme.md"
 
     def kararlari_isle(self, kuru: bool) -> str:
@@ -1887,7 +1914,7 @@ class Bolum:
             if durum == "uygulandi":
                 geri_alinan.append(u["i"])
                 maddeler.append(anahtar)
-            elif durum == "bulunamadi":
+            elif durum == "bulunamadi" or not u["yeni"]:
                 geri_yok.append(u["i"])
         # Otomatik aileler istatistikte izlensin: geri alinmayan kabul, alinan ret.
         # (Kesinler sayilmaz: oranlari incelemeden gecmis maddelerin olsun.)
@@ -1915,6 +1942,12 @@ class Bolum:
                               f"«{tek_satir(s['yeni'])}» ({self.no}. bölüm ¶{s['p']})")
         terimler = terimler_oku(inc_metin)
         eklenen_terim = len(terimler)
+        if bulunamayan or celiskili or geri_yok:
+            liste = [*(f"K{k} bulunamadı" for k in bulunamayan),
+                     ("çelişkili (kabul+ret): " + ", ".join(f"K{k}" for k in celiskili)
+                      if celiskili else ""),
+                     *(f"U{i} geri alınamadı" for i in geri_yok)]
+            return "HATA: 0 karar uygulandi; " + ", ".join(filter(None, liste))
         if not kuru:
             try:
                 kelimeler = lotm.dosya_anlik(KELIMELER) if terimler else None
@@ -1950,13 +1983,7 @@ class Bolum:
                  "geri_alinan": geri_alinan, "geri_alinamayan": geri_yok}, ensure_ascii=False))
         sonuc = (f"{len(uygulanan)} karar uygulandi, {len(defter)} kalici karar deftere yazildi, "
                  f"{eklenen_terim} terim words.md'ye eklendi"
-                 + (f", {len(geri_alinan)} uygulanan geri alindi" if geri_alinan else "")
-                 + (f"; metinde bulunamayan: {', '.join('K%d' % k for k in bulunamayan)}"
-                    if bulunamayan else "")
-                 + (f"; çelişkili (kabul+ret): {', '.join('K%d' % k for k in celiskili)}"
-                    if celiskili else "")
-                 + (f"; geri alinamayan (✓ metinde tek degil): {', '.join('U%d' % i for i in geri_yok)}"
-                    if geri_yok else ""))
+                 + (f", {len(geri_alinan)} uygulanan geri alindi" if geri_alinan else ""))
         return ("kuru: " if kuru else "") + sonuc
 
     # -- triyaj
@@ -2316,6 +2343,14 @@ def paralel_kos(nolar: list, a, argv: list) -> int:
             print(f"  {no}: YOK {b.dosya.name}")
             sonuc[no] = (1, f"YOK: {b.dosya.name}")
             continue
+        if not a.kuru and b.klasor.exists():
+            try:
+                if otomatik_yaz(b.klasor / "5_inceleme.md", b.dosya.parent, etiket=f"sonra-Ch_{no}"):
+                    sonuc[no] = (0, "yarım kalan otomatik yazım tamamlandı")
+                    continue
+            except (OSError, ValueError) as e:
+                sonuc[no] = (1, f"HATA: {e}")
+                continue
         if (b.klasor / UYGULANDI).exists() and not (a.bastan or a.kuru):
             print(f"  {no}: donuk (kesin duzeltmeler uygulanmis), atlandi")
             sonuc[no] = (0, "donuk: kesin duzeltmeler uygulanmis, kararlar bekliyor (5_inceleme.md)")
@@ -2405,7 +2440,16 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
     if a.kararlar:
         sonuc = b.kararlari_isle(a.kuru)
         print(sonuc)
-        return int(sonuc.startswith("HATA:")), sonuc
+        return int(sonuc.startswith(("YOK:", "HATA:"))), sonuc
+    if not a.kuru:
+        try:
+            if otomatik_yaz(b.klasor / "5_inceleme.md", b.dosya.parent, etiket=f"sonra-Ch_{no}"):
+                sonuc = "yarım kalan otomatik yazım tamamlandı"
+                print(sonuc)
+                return 0, sonuc
+        except (OSError, ValueError) as e:
+            print(f"HATA: {e}")
+            return 1, f"HATA: {e}"
     # Kesin duzeltmeler uygulandiktan sonra bolum degisir; hat yeniden
     # kurulsa her gecis ESKIMIS gorunur ve bastan calisirdi. Isaret varken
     # hat donuktur: yalniz kararlar kalir.

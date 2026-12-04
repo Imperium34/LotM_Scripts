@@ -435,6 +435,15 @@ def onizleme_kosu(tmp_path, monkeypatch):
     return bolum, rapor, klasor
 
 
+def test_gecersiz_okuma_incelemeyi_dondurmez(onizleme_kosu):
+    _, rapor, klasor = onizleme_kosu
+    (klasor / "cikti.md").write_text("İsteği tamamlayamadım.\n")
+    kod, sonuc = O.birlesik_inceleme_kur([1], "deneme", True, False, {}, False, False)
+    assert kod == 1 and "geçersiz okuma çıktısı" in sonuc
+    assert not (rapor / "deneme" / O.UYGULANDI).exists()
+    assert O.okuma_bicimi_gecerli("### (2) Bulgular\n\nBulgu yok.\n\n### (3) Öneri dağılımı\n")
+
+
 def test_basarisiz_okuma_eski_ciktiyi_uygulamaz(onizleme_kosu, monkeypatch):
     bolum, rapor, _ = onizleme_kosu
     once = bolum.read_bytes()

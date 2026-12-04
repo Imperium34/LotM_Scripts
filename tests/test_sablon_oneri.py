@@ -45,9 +45,15 @@ def test_eski_bul_ve_ekle():
 
 
 def test_donmus():
-    blok = '### # · x\n- **Donmuş:** "kara yeşil", "aşındır-"\n'
+    blok = '### # · x\n- **Donmuş:** "kara yeşil", “aşındır-”\n'
     assert O.donmus_eksik(blok, "kara yeşil leke aşındırdı") == []
+    assert O.donmus_eksik(blok, "Kara yeşil leke") == []
+    assert O.donmus_eksik(blok, "yüzeyi aşındırdı") == []
     assert O.donmus_eksik(blok, "yeşil") == ["kara yeşil", "aşındır"]
+    assert O.donmus_eksik("### # · x\n", "kara yeşil leke") == ["Donmuş satırı yok"]
+    blok = '''- **Donmuş:** "İnci'nin ışığı"'''
+    assert O.donmus_eksik(blok, "inci’nin IŞIĞI") == []
+    assert O.donmus_eksik(blok, "ınci’nin IŞIĞI") == ["İnci'nin ışığı"]
 
 
 def test_metinde_mi():

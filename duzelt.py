@@ -36,7 +36,7 @@ GUVENLIK
   - Dipnot eklenmez, words.md'ye ve dondurulmus satirlara dokunulmaz.
 
 Kullanim:
-    python3 duzelt.py                    hepsi, KURU
+    python3 duzelt.py                    takvim dışındaki adımlar, KURU
     python3 duzelt.py lint sapka         yalniz bu adimlar
     python3 duzelt.py --bolum 68         yalniz 68 (bolum adimlari icin)
     python3 duzelt.py --bolum 60-68
@@ -405,7 +405,7 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="adımlar: " + ", ".join(ADIMLAR),
     )
-    ap.add_argument("adimlar", nargs="*", help="varsayılan: hepsi")
+    ap.add_argument("adimlar", nargs="*", help="varsayılan: takvim dışındaki adımlar")
     ap.add_argument("--bolum", default=None, help="'68', '60-68' ya da '60,62,65-68' (sapka/lint/bicim)")
     ap.add_argument("--uygula", action="store_true", help="farkı göster, sor, yedekle, yaz")
     ap.add_argument("--evet", action="store_true", help="--uygula ile: sormadan yaz")
@@ -419,7 +419,7 @@ def main() -> int:
     bilinmeyen = [x for x in a.adimlar if x not in ADIMLAR]
     if bilinmeyen:
         ap.error(f"bilinmeyen adım: {', '.join(bilinmeyen)} (adımlar: {', '.join(ADIMLAR)})")
-    adimlar = a.adimlar or ADIMLAR
+    adimlar = a.adimlar or [adim for adim in ADIMLAR if adim != "takvim"]
     try:
         aralik = aralik_oku(a.bolum)
     except ValueError:

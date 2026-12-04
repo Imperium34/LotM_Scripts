@@ -169,6 +169,21 @@ def _duzelt(kok, *arg):
                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
 
+def test_varsayilan_duzelt_takvimi_cagirmaz(monkeypatch, tmp_path):
+    import duzelt
+
+    monkeypatch.setattr(duzelt, "_bolum_yollari", lambda _: [tmp_path / "0001.md"])
+    cagrilar = []
+    monkeypatch.setattr(duzelt, "CALISTIR", {
+        ad: lambda c, yollar, ad=ad: cagrilar.append(ad) for ad in duzelt.ADIMLAR
+    })
+    monkeypatch.setattr(sys, "argv", ["duzelt.py", "--bolum", "1", "--uygula", "--evet"])
+    assert duzelt.main() == 0
+    assert "takvim" not in cagrilar
+    monkeypatch.setattr(sys, "argv", ["duzelt.py", "takvim"])
+    assert duzelt.main() == 0 and cagrilar[-1] == "takvim"
+
+
 def test_duzelt_kuru_yazmaz_fark_gosterir(tmp_path):
     kok = _kok(tmp_path)
     f = kok / "Imperium34.github.io/_chapters/0001.md"

@@ -24,11 +24,69 @@ def degistir(metin, eski, yeni):
     """(Yeni metin, durum). Tam eşleşme koşulu eski incelemeler için de geçerli."""
     if not eski or eski == yeni:
         return metin, "ayni"
-    if yeni and metin.count(yeni) == 1 and (eski in yeni or eski not in metin):
+    ilk = metin.find(eski)
+    if ilk >= 0 and metin.find(eski, ilk + 1) >= 0:
+        return metin, "bulunamadi"
+    if yeni and metin.count(yeni) == 1 and (eski in yeni or ilk < 0):
         return metin, "uygulanmis"
-    if metin.count(eski) != 1:
+    if ilk < 0:
         return metin, "bulunamadi"
     return metin.replace(eski, yeni, 1), "uygulandi"
+
+
+def otomatik_gunluk(inceleme):
+    return inceleme.with_name(f".{inceleme.name}.otomatik.json")
+
+
+def otomatik_yaz(inceleme, klasor, anlik=None, yeniler=None, raporlar=None, *, etiket):
+    """Bölüm yazımını ve inceleme çıktısını kesintiden sonra tamamlar."""
+    inceleme = inceleme.resolve()
+    gunluk = otomatik_gunluk(inceleme)
+    with inceleme_kilidi(inceleme):
+        if gunluk.exists():
+            kayit = json.loads(gunluk.read_text(encoding="utf-8"))
+            anlik, yeniler = {}, {}
+            for ad, (once, yeni) in kayit["bolumler"].items():
+                yol = Path(ad)
+                simdiki = lotm.dosya_anlik(yol)
+                if yeni is not None and simdiki == yeni.encode("utf-8"):
+                    anlik[yol] = simdiki
+                    continue
+                if _ozet(simdiki) != once:
+                    raise ValueError(f"yarım kalan otomatik yazımdan sonra bölüm değişti: {yol}")
+                anlik[yol] = simdiki
+                if yeni is not None:
+                    yeniler[yol] = yeni
+        elif anlik is None:
+            return False
+        else:
+            kayit = {
+                "bolumler": {str(yol.absolute()): [_ozet(veri), yeniler.get(yol)]
+                             for yol, veri in anlik.items()},
+                "raporlar": [[yol.name, _ozet(lotm.dosya_anlik(yol)), metin]
+                             for yol, metin in raporlar.items()],
+            }
+
+        def raporlari_dogrula():
+            for ad, once, metin in kayit["raporlar"]:
+                yol = inceleme.parent / ad
+                veri = lotm.dosya_anlik(yol)
+                if _ozet(veri) != once and veri != metin.encode("utf-8"):
+                    raise ValueError(f"otomatik yazım sırasında rapor değişti: {yol}")
+
+        def kaydet():
+            if not gunluk.exists():
+                lotm.atomik_yaz(gunluk, json.dumps(kayit, ensure_ascii=False) + "\n")
+
+        lotm.bolumleri_yaz(klasor, anlik, yeniler, etiket=etiket,
+                           dogrula=raporlari_dogrula, yazmadan_once=kaydet)
+        kaydet()
+        for ad, once, metin in kayit["raporlar"]:
+            yol = inceleme.parent / ad
+            if lotm.dosya_anlik(yol) != metin.encode("utf-8"):
+                lotm.atomik_yaz(yol, metin, degistirmeden_once=raporlari_dogrula)
+        gunluk.unlink()
+        return True
 
 
 class KararYazimi:
@@ -76,11 +134,19 @@ class KararYazimi:
 
 
 @contextmanager
+def inceleme_kilidi(inceleme):
+    with inceleme.with_name(f".{inceleme.name}.uygulama.lock").open("a") as kilit:
+        fcntl.flock(kilit, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
 def karar_yazimi(inceleme, kuru):
     inceleme = inceleme.resolve()
     if kuru:
         yield KararYazimi(inceleme)
         return
-    with inceleme.with_name(f".{inceleme.name}.uygulama.lock").open("a") as kilit:
-        fcntl.flock(kilit, fcntl.LOCK_EX)
+    with inceleme_kilidi(inceleme):
+        if otomatik_gunluk(inceleme).exists():
+            raise ValueError("yarım kalan otomatik yazımı önce incelemeyi üreten komutla tamamlayın")
         yield KararYazimi(inceleme)

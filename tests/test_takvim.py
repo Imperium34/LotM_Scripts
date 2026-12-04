@@ -185,6 +185,17 @@ def test_saat_dilimsiz_tarih_dusurmez_uyari_verir(tmp_path):
     assert any(n == 45 and "saat dilimi yok" in m for n, m in _mesajlar(b, "uyari"))
 
 
+def test_takvim_komutu_yayin_bicimi_icin_saat_dilimi_ister(tmp_path, monkeypatch, capsys):
+    _klasor(tmp_path, [(45, "Bölüm 45: B", "2026-09-30 20:00:00")])
+    _takvim(tmp_path)
+    monkeypatch.setattr(sys, "argv", [
+        "takvim_denetle.py", "--klasor", str(tmp_path / "_chapters"),
+        "--takvim", str(tmp_path / "takvim.yml"), "--bolum", "45",
+    ])
+    assert T.main() == 1
+    assert "yayın tarihi saniye ve saat dilimi içermeli" in capsys.readouterr().out
+
+
 def test_gecmis_ve_istisna(tmp_path):
     bolumler = [
         (1, "Bölüm 1: A", "2026-01-09"),                         # cuma, dilimsiz

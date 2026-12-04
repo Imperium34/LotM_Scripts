@@ -59,6 +59,7 @@ BETIKLER = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETIKLER))
 sys.path.insert(0, str(BETIKLER / "harita"))
 
+from karar_yazimi import inceleme_kilidi, otomatik_gunluk  # noqa: E402
 import sonra as S  # noqa: E402
 
 KUTU = re.compile(r"\[(.)\] kabul(\s+)\[(.)\] ret(\s+)\[(.)\] hep")
@@ -259,7 +260,7 @@ class Kip:
             sinir = min(self._ist_mtime, en_eski) if en_eski is not None else self._ist_mtime
             return sinir >= inc.stat().st_mtime
         # sonra / okuma: inceleme sonradan yeniden isaretlendiyse yine bekliyor say.
-        return self.ad == "ses_ayari" or isaret.stat().st_mtime >= inc.stat().st_mtime
+        return isaret.stat().st_mtime_ns >= inc.stat().st_mtime_ns
 
     def _en_eski_isaret(self) -> float | None:
         if not hasattr(self, "_en_eski"):
@@ -450,21 +451,22 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
                     return self.uygula(veri)
                 with KILIT:
                     yol = oturum.yol
-                    metin = metni_coz(self.guncel_dosya(veri))
-                    if self.path == "/api/madde":
-                        kabul, ret = bool(veri["kabul"]), bool(veri["ret"])
-                        if kabul and ret:
-                            return self.json_gonder({"hata": "kabul ve ret aynı anda seçilemez"}, 400)
-                        metin = grup_yaz(metin, int(veri["k"]), kabul, ret,
-                                         bool(veri["hep"]), veri.get("yeni"), veri.get("onay"))
-                    elif self.path == "/api/geri":
-                        metin = S.geri_yaz(metin, int(veri["i"]), bool(veri["geri"]))
-                    elif self.path == "/api/toplu":
-                        metin = toplu_yaz(metin, bool(veri["isaret"]))
-                    else:
-                        return self.json_gonder({"hata": "yok"}, 404)
-                    S.lotm.atomik_yaz(yol, metin, degistirmeden_once=lambda: self.guncel_dosya(veri))
-                    yanit = self.durum()
+                    with inceleme_kilidi(yol.resolve()):
+                        metin = metni_coz(self.guncel_dosya(veri))
+                        if self.path == "/api/madde":
+                            kabul, ret = bool(veri["kabul"]), bool(veri["ret"])
+                            if kabul and ret:
+                                return self.json_gonder({"hata": "kabul ve ret aynı anda seçilemez"}, 400)
+                            metin = grup_yaz(metin, int(veri["k"]), kabul, ret,
+                                             bool(veri["hep"]), veri.get("yeni"), veri.get("onay"))
+                        elif self.path == "/api/geri":
+                            metin = S.geri_yaz(metin, int(veri["i"]), bool(veri["geri"]))
+                        elif self.path == "/api/toplu":
+                            metin = toplu_yaz(metin, bool(veri["isaret"]))
+                        else:
+                            return self.json_gonder({"hata": "yok"}, 404)
+                        S.lotm.atomik_yaz(yol, metin, degistirmeden_once=lambda: self.guncel_dosya(veri))
+                        yanit = self.durum()
             except IncelemeBayat:
                 return self.json_gonder(
                     {"hata": "İnceleme değişti. Sayfayı yenileyip kararınızı tekrar verin."}, 409)
@@ -475,6 +477,8 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
         def guncel_dosya(self, veri):
             if oturum.bitti or veri.get("dosya") != str(oturum.yol):
                 raise IncelemeBayat
+            if otomatik_gunluk(oturum.yol.resolve()).exists():
+                raise ValueError("Yarım kalan otomatik yazımı önce incelemeyi üreten komutla tamamlayın.")
             ham = S.lotm.dosya_anlik(oturum.yol)
             if ham is None or veri.get("surum") != surum(ham):
                 raise IncelemeBayat

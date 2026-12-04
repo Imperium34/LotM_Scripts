@@ -22,7 +22,7 @@ Sonra once.py N calisir: sablon_denetle -> Reports/once/Ch_N/sablon_denetimi.md.
 
 Kullanim:
     sablon.py 86                  uret, Tools/Schemas'a kopyala, denetle
-    sablon.py 86 --kuru           yalniz istem.md + kaynak.md
+    sablon.py 86 --kuru           model olmadan istem, kaynak ve yankı adayları
     sablon.py 86 --manuel        Reports/sablon/Ch_86-manuel/'e web sohbeti girdilerini yaz
                                  (istem.md'yi yapistir, ekler/'deki dosyalari ekle)
     sablon.py 86 --uzerine-yaz    var olan Tools/Schemas/Ch_86.md'yi yedekleyip degistir
@@ -60,6 +60,7 @@ sys.path.insert(0, str(BETIKLER / "harita"))
 
 import lotm  # noqa: E402
 import motorlar as M  # noqa: E402
+import yanki_adaylari  # noqa: E402
 
 KOK = Path(os.environ.get("LOTM_KOK") or BETIKLER.parent)
 TOOLS = KOK / "Tools"
@@ -86,6 +87,7 @@ MANUEL_EKLER = {
     "reserved_index": "dizin_ve_ses_ozeti.txt",
     "schema": "dizin_ve_ses_ozeti.txt",
     "echo": "yanki_defteri.txt",
+    "echo_candidates": "yanki_defteri.txt",
     "previous_template": ONCEKI_BOLUM_EKI,
     "previous_chapter": ONCEKI_BOLUM_EKI,
     "review": ONCEKI_BOLUM_EKI,
@@ -219,6 +221,7 @@ def girdiler(no: int, klasor: Path) -> list[tuple[str, Path, str]]:
         ("voicemaps: bu bölümün karakterleri, aşamaları ve girişleri (Klein.md + Side_Character_Maps.md'den)",
          ONCE / f"Ch_{no}" / "ses_haritasi.md", "oku"),
         ("echo", HARITALAR / "Echo_Notes.md", "oku"),
+        ("echo_candidates", klasor / yanki_adaylari.RAPOR_ADI, "oku"),
         ("schema", HARITALAR / "Schema.md", "oku"),
         ("previous_template", SABLONLAR / f"Ch_{onceki}.md", "oku?"),
         ("previous_chapter", SITE / "_chapters" / f"{onceki:04d}.md", "oku?"),
@@ -477,6 +480,7 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         return None, 1
 
     kaynak = klasor / "kaynak.md"
+    aday_yolu = klasor / yanki_adaylari.RAPOR_ADI
     try:
         liste = girdiler(no, klasor)
     except FileNotFoundError as e:
@@ -484,7 +488,7 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         return None, 1
 
     for e, y, kip in liste:
-        if kip == "oku" and y != kaynak and not y.is_file():
+        if kip == "oku" and y not in (kaynak, aday_yolu) and not y.is_file():
             print(f"HATA: zorunlu girdi yok: <{e}> {y}")
             return None, 1
 
@@ -493,6 +497,14 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         if not b.is_file():
             print(f"HATA: sablon kilavuz dosyasi yok: {b}")
             return None, 1
+
+    try:
+        adaylar = yanki_adaylari.rapor(no, metin, HARITALAR / "Echo_Notes.md", KELIMELER)
+    except (OSError, UnicodeError) as e:
+        print(f"HATA: yankı adayları hazırlanamadı ({e})")
+        return None, 1
+    klasor.mkdir(parents=True, exist_ok=True)
+    lotm.atomik_yaz(aday_yolu, adaylar)
 
     paket = None
     if manuel:
@@ -515,7 +527,6 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         except (OSError, UnicodeError) as e:
             print(f"HATA: web sohbeti girdileri okunamadı ({e})")
             return None, 1
-    klasor.mkdir(parents=True, exist_ok=True)
     if paket is None:
         lotm.atomik_yaz(kaynak, metin + "\n")
     istem = istem_kur(no, klasor, liste, beceri=beceri, motor=motor, paket=paket)
@@ -746,7 +757,7 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
         help="devam: oturumu sohbet olarak ac (claude --resume); oneriler: sohbet.md -> "
              "oneriler.md; incele: oneriler.md'yi inceleme sayfasinda ac",
     )
-    ap.add_argument("--kuru", action="store_true", help="yalniz istem.md ve kaynak.md")
+    ap.add_argument("--kuru", action="store_true", help="model çağırmadan şablon girdilerini hazırla")
     ap.add_argument("--manuel", action="store_true",
                     help="web sohbeti icin girdileri Reports/sablon/Ch_N-manuel/'e yaz")
     ap.add_argument("--uzerine-yaz", action="store_true", help="var olan Tools/Schemas/Ch_N.md'yi yedekleyip degistir")

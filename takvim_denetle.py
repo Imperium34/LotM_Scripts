@@ -545,6 +545,12 @@ def main() -> int:
         print("bölüm dosyası bulunamadı", file=sys.stderr)
         return 1
     bulgu = denetle(ks, takvim)
+    for k in ks:
+        if k.tarih:
+            try:
+                datetime.strptime(k.tarih_ham, "%Y-%m-%d %H:%M:%S %z")
+            except ValueError:
+                bulgu.append(("hata", k.no, "yayın tarihi saniye ve saat dilimi içermeli", None))
 
     if a.bolum is not None:
         # N'yi ilgilendiren: kendi bulgulari + N+1'in N'ye gore bulgulari
