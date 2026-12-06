@@ -26,7 +26,7 @@ from test_zincir import EN_BOLUMLER
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="bash yok")
 
 ADIMLAR = ["test", "kontrol", "takvim", "tarama", "etiket", "denetim", "lint",
-           "bicim", "sapka", "toplu", "belgeler", "ciltler", "dogrula"]
+           "bicim", "sapka", "toplu", "dua", "belgeler", "ciltler", "dogrula"]
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -49,6 +49,10 @@ def depo_tam(_dolu):
     istem = _dolu / "Tools/Prompts/zincir-okuma-istemi.md"
     istem.parent.mkdir(parents=True, exist_ok=True)
     istem.write_text("HAFTALIK İSTEM", encoding="utf-8")
+    bolum_xii = "# XII. Frozen Lines"
+    kelimeler = (BETIKLER.parent / "Tools/words.md").read_text(encoding="utf-8")
+    (istem.parent.parent / "words.md").write_text(
+        bolum_xii + kelimeler.split(bolum_xii, 1)[1], encoding="utf-8")
     return _dolu
 
 
@@ -132,6 +136,28 @@ def test_temiz_adim_tamam(depo_tam, betikler):
     assert t["toplu"][0] == "tamam" and t["toplu"][3] == str(_bulgu_sayisi(betikler, "toplu"))
 
 
+def test_dua_raporu_bulguyla_zinciri_durdurmaz(depo_tam, betikler):
+    kaynak = depo_tam / "Source/Lord_of_the_Mysteries_Chinese.txt"
+    kaynak.write_text(kaynak.read_text(encoding="utf-8").replace(
+        "这是第1卷第1章的正文。", "“不可试探神！”"), encoding="utf-8")
+
+    sonuc = _calistir(betikler, depo_tam, "dua", "1", "2")
+    assert sonuc.returncode == 0, sonuc.stderr
+    rapor = betikler / "Reports/dua.txt"
+    onceki = rapor.read_bytes()
+    assert onceki.decode().startswith("# Dua kalıpları · 2 bölüm\n")
+    assert "İNCELE" in onceki.decode()
+
+    basarisiz = _calistir(betikler, depo_tam, "dua", "9999")
+    assert basarisiz.returncode != 0
+    assert rapor.read_bytes() == onceki
+
+    kati = _calistir(betikler, depo_tam, "hepsi", "--kati")
+    assert kati.returncode == 0, kati.cikti
+    assert _tablo(kati.cikti)["dua"][:2] == ("tamam", "0")
+    assert "İNCELE" in rapor.read_text(encoding="utf-8")
+
+
 def test_eski_bulgu_dosyasi_sayilmaz(depo_tam, betikler):
     """Adim calismadiysa onceki calistirmanin bulgu dosyasi tabloya girmez."""
     b = betikler / "Reports/bulgular"
@@ -185,7 +211,8 @@ def test_bilinmeyen_komut_kullanimi(depo_tam, betikler):
     assert not (betikler / "Reports").exists()
 
 
-@pytest.mark.parametrize("arg", [("--help",), ("ciltler", "--help"), ("hepsi", "--otomatik", "--help")])
+@pytest.mark.parametrize("arg", [("--help",), ("ciltler", "--help"), ("dua", "--help"),
+                                 ("hepsi", "--otomatik", "--help")])
 def test_yardim_depo_ve_rapor_dizini_gerektirmez(tmp_path, betikler, arg):
     s = _calistir(betikler, tmp_path / "olmayan", *arg)
     assert s.returncode == 0 and "--kuru" in s.stdout
@@ -198,6 +225,7 @@ def test_yardim_depo_ve_rapor_dizini_gerektirmez(tmp_path, betikler, arg):
     ("hepsi", "--otomatik", "--motor", "olmayan"),
     ("hepsi", "--otomatik", "--sure", "0"),
     ("ciltler", "--yaz", "--kuru"),
+    ("dua", "43", "yanlis"),
     ("etiket", "--kuru"),
 ])
 def test_hatali_secenekler_yazmadan_reddedilir(depo_tam, betikler, arg):
@@ -513,6 +541,65 @@ def test_durum_inceleme_raporu_ve_kararlari_ayirir(tmp_path, betikler):
     assert sonuc.returncode == 0, sonuc.stderr
     assert "rapor hazır · 1 çelişkili karar" in sonuc.cikti
     assert re.search(r"^Sıradaki\s+\./calistir\.sh incele 1$", sonuc.cikti, re.M)
+
+
+def test_durum_sablon_onerilerini_sonra_kararlarindan_sonra_gosterir(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    sablon = betikler / "Reports/sablon/Ch_1"
+    sablon.mkdir(parents=True)
+    (sablon / "sohbet.md").write_text("## F — words.md teklifleri\n", encoding="utf-8")
+    sonra = betikler / "Reports/sonra/Ch_1"
+    sonra.mkdir(parents=True)
+
+    def siradaki(*arg):
+        sonuc = _calistir(betikler, kok, "durum", *arg)
+        assert sonuc.returncode == 0, sonuc.stderr
+        return re.search(r"^Sıradaki\s+\./calistir\.sh (.*)$", sonuc.cikti, re.M).group(1)
+
+    assert siradaki("1") == "once 1"
+    (bolumler / "0001.md").write_text("---\ndate: 2000-01-01\n---\n\nMetin.\n", encoding="utf-8")
+    assert siradaki("1") == "sonra 1 --otomatik"
+    karar = "## İnceleme\n\n### K1 · ¶1 · ÖNERİ · TEST\n✗ Metin.\n✓ Yeni metin.\n[x] kabul [ ] ret [ ] hep\n"
+    (sonra / "5_inceleme.md").write_text(karar, encoding="utf-8")
+    assert siradaki() == "sonra 1 --kararlar"
+    (sonra / "5_kararlar.json").write_text("{}", encoding="utf-8")
+    assert siradaki() == "sablon 1 oneriler"
+
+    teklif = "# Öneriler\n\n### K1 · ¶- · EKLE · Test\n[ ] kabul [ ] ret [ ] hep\n✗ (yeni satır)\n✓ Metin.\n"
+    oneriler = sablon / "oneriler.md"
+    oneriler.write_text(teklif, encoding="utf-8")
+    assert siradaki("1") == "sablon 1 incele"
+    oneriler.write_text(teklif.replace("[ ] kabul", "[x] kabul"), encoding="utf-8")
+    assert siradaki() == "sablon 1 --kararlar"
+    (sablon / "oneriler_uygulandi.json").write_text("{}", encoding="utf-8")
+    assert siradaki() == "once 2"
+
+
+def test_durum_bekleyen_sablon_ve_ceviri_kuyrugunu_gosterir(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    (bolumler / "0001.md").write_text("Metin.\n", encoding="utf-8")
+    sonraki = betikler / "Reports/sonra/Ch_1"
+    sonraki.mkdir(parents=True)
+    (sonraki / "5_inceleme.md").write_text("## İnceleme\n", encoding="utf-8")
+    (sonraki / "5_kararlar.json").write_text("{}", encoding="utf-8")
+    sablon = betikler / "Reports/sablon/Ch_1"
+    sablon.mkdir(parents=True)
+    (sablon / "sohbet.md").touch()
+    sablonlar = kok / "Tools/Schemas"
+    sablonlar.mkdir(parents=True)
+    (sablonlar / "Ch_3.md").touch()
+    onceki = set(tmp_path.rglob("*"))
+
+    sonuc = _calistir(betikler, kok, "durum", "--bekleyen")
+    assert sonuc.returncode == 0, sonuc.stderr
+    assert re.findall(r"^\s*\./calistir\.sh (.*)$", sonuc.cikti, re.M) == [
+        "sablon 1 oneriler", "once 2", "once 3",
+    ]
+    assert set(tmp_path.rglob("*")) == onceki
 
 
 @pytest.mark.parametrize(("kod", "eskimis", "beklenen", "yenile"), [

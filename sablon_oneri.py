@@ -20,7 +20,8 @@ Maddeler (inceleme_sunucu'nun ### K<n> bicimi; ¶ alani '-'):
 Hicbiri bolum yayimlanip 'sonra N --kararlar' islenmeden yazilmaz (21 Kas,
 kullanici: sablonda ya da ceviride degisen karsilik iki dosyada duzeltilmesin).
 EKLE/DEGISTIR/AD satirinin Turkcesi de yayimlanmis metinde aranir; yoksa madde
-uygulanmaz ve ✓ bir kez, oneriler.md'de duzeltilir. oneriler.md kurulurken
+uygulanmaz ve ✓ bir kez, oneriler.md'de duzeltilir. Yalnizca {hariç: ...}
+listesini genisleten DEGISTIR maddelerinde Turkce gecis aranmaz. oneriler.md kurulurken
 sablonun bugunku A karsiligi farkliysa 'Dikkat: sablonda simdi' yazilir.
     Notlar    kod blogu disindaki notlar (celiski, kusur raporu): kutusuz liste,
               madde degil (23 Kas). sozluk.yml'yi anan notlar ayri listede.
@@ -35,11 +36,14 @@ Uygulananlar oneriler_uygulandi.json'a yazilir (ayni madde iki kez uygulanmaz).
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 BETIKLER = Path(__file__).resolve().parent
@@ -47,8 +51,8 @@ sys.path.insert(0, str(BETIKLER))
 
 import lotm  # noqa: E402
 
-KOK = BETIKLER.parent
-KELIMELER = KOK / "Tools" / "words.md"
+KOK = lotm.KOK
+KELIMELER = lotm.KELIMELER
 YANKI = KOK / "Tools" / "Voice_Maps" / "Echo_Notes.md"
 KUYRUK = KOK / "Tools" / "Voice_Maps" / "Harita_Kuyrugu.md"
 KUYRUK_BAS = """# Ses haritası kuyruğu
@@ -57,10 +61,12 @@ KUYRUK_BAS = """# Ses haritası kuyruğu
 ses_haritasi.py bunları metinde geçen karakterler için özetin sonuna ekler.
 Bir girişi Side_Character_Maps.md / Klein.md'ye işleyince buradan silin.
 """
-BOLUMLER = KOK / "Imperium34.github.io" / "_chapters"
-SONRA = BETIKLER / "Reports" / "sonra"
+BOLUMLER = lotm.BOLUMLER_TR
+SONRA = Path(os.environ.get("LOTM_SONRA_RAPOR") or BETIKLER / "Reports" / "sonra")
 ISARET = "oneriler_uygulandi.json"
 KUTULAR = "[ ] kabul   [ ] ret   [ ] hep"
+_MADDE_AYIR = re.compile(r"\n(?=### K\d+ )")
+_KARAR_KUTULARI = re.compile(r"^\[(.)\] kabul[ \t]+\[(.)\] ret", re.M)
 
 F_SATIRI = re.compile(r"^- \*\*(.+?)\*\* — (.+?) \(([^)]*)\)")
 OK = re.compile(r"\s*←\s*(?:(?:DEĞİŞTİR\w*|değiştir\w*|replacement|REPLACEMENT)\s*:?\s*)?(.*)$")
@@ -262,12 +268,12 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
     """bolum: yayimlanmis metin (varsa); F/H satirlarinin Turkcesi orada aranir."""
     b = bolumler(sohbet)
 
-    def baglam(satir: str) -> list:
+    def baglam(satir: str, eski: str | None = None) -> list:
         d = []
         sk = sablon_karsiligi(satir, sablon, zh_tsv)
         if sk and kucuk(sk.rstrip("-")) not in kucuk(kalin(satir)):
             d.append(f"şablonda şimdi: '{sk}'")
-        if bolum and not metinde_mi(satir, bolum):
+        if bolum and not _haric_eklemesi(eski, satir) and not metinde_mi(satir, bolum):
             d.append(f"'{kalin(satir)}' yayımlanmış {no}'da geçmiyor: ✓'yi metne göre düzeltin")
         return d
     basliklar = kelime_basliklari(kelimeler)
@@ -281,19 +287,18 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
     bloklar = []
     for baslik, satir, degis, neden in f_satirlari(kod):
         k += 1
-        dikkat = baglam(satir)
+        eski, acik = eski_bul(satir, kelimeler)
+        dikkat = baglam(satir, eski if degis else None)
         if not F_SATIRI.match(satir):
             dikkat.append("satır '- **Türkçe** — English (中文); not _N_' biçiminde değil")
         if baslik not in basliklar:
             dikkat.append(f"words.md'de '{baslik}' başlığı yok: uygulanmaz, ✓'yi düzenleyin ya da başlığı açın")
         if degis:
-            eski, acik = eski_bul(satir, kelimeler)
             if eski is None:
                 dikkat.append(f"değiştirilecek satır bulunamadı ({acik}): uygulanmaz")
             bloklar.append(madde(k, "DEGISTIR", baslik, eski or "(eşleşme yok)", satir,
                                  neden or "değiştirme", "sohbet.md F", dikkat))
         else:
-            eski, acik = eski_bul(satir, kelimeler)
             if eski is not None or "belirsiz" in acik:
                 dikkat.append(f"words.md'de zaten var ({acik}): {eski or ''}".rstrip(": "))
             bloklar.append(madde(k, "EKLE", baslik, "(yeni satır)", satir, "", "sohbet.md F", dikkat))
@@ -355,9 +360,11 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
 
     ust = [f"# {no}. bölüm — şablon önerileri", "",
            f"Kaynak: `Reports/sablon/Ch_{no}/sohbet.md`. ✓ satırı düzenlenebilir (e).",
+           f"Önizle: `./calistir.sh sablon {no} --kararlar --kuru`.",
            f"Uygula: `./calistir.sh sablon {no} --kararlar` (sayfada A). Hepsi bölüm yayımlanıp "
            f"`sonra {no} --kararlar` işlendikten sonra yazılır. words.md satırının Türkçesi yayımlanmış "
-           "metinde aranır. Yankı girişi için Donmuş dizelerden birinin geçmesi yeterli. Şablonda ya da "
+           "metinde aranır. Yalnızca `{hariç: ...}` listesi genişletiliyorsa geçiş aranmaz. "
+           "Yankı girişi için Donmuş dizelerden birinin geçmesi yeterli. Şablonda ya da "
            "bölümde bir karşılığı değiştirdiyseniz ✓'yi burada bir kez düzeltin (e).", ""]
     for ad, bl in katmanlar:
         ust += [f"## {ad} ({len(bl)})", ""] + [x for b_ in bl for x in (b_, "")]
@@ -378,16 +385,32 @@ def kucuk(s: str) -> str:
     return s.replace("İ", "i").replace("I", "ı").lower().replace("’", "'")
 
 
+def _haric_eklemesi(eski: str | None, yeni: str) -> bool:
+    """Mevcut words.md satırında yalnızca hariç listesini genişleten değişiklik."""
+    if not eski or not kalin(eski):
+        return False
+    try:
+        eski_metin, eski_genis, eski_haric = lotm.denetim_etiketi(eski)
+        yeni_metin, yeni_genis, yeni_haric = lotm.denetim_etiketi(yeni)
+    except ValueError:
+        return False
+    return (
+        eski_metin == yeni_metin
+        and eski_genis == yeni_genis
+        and set(eski_haric) < set(yeni_haric)
+    )
+
+
 def metinde_mi(satir: str, bolum: str) -> bool:
-    """F satirinin Turkcesi (kalin kisim, ' / ' secenekleri) yayimlanmis bolumde
+    """F satirinin Turkcesi (kalin kisim, '/' secenekleri) yayimlanmis bolumde
     geciyor mu? Ekler icin son sozcugun son iki harfi esnek ('cagir-' govdedir),
     sozler arasinda iki sozcuge kadar ara olabilir."""
     tr = kalin(satir)
     if not tr:
         return True
     metin = kucuk(bolum)
-    for secenek in [x.strip() for x in tr.split(" / ") if x.strip()]:
-        sozler = kucuk(secenek).rstrip(".").split()
+    for secenek in tr.split("/"):
+        sozler = kucuk(secenek.strip()).rstrip(".").split()
         if not sozler:
             continue
         son = sozler[-1].rstrip("-")
@@ -424,9 +447,9 @@ def bolum_durumu(no: int) -> tuple:
 
 def maddeleri_oku(metin: str) -> list:
     out = []
-    for blok in re.split(r"\n(?=### K\d+ )", metin)[1:]:
+    for blok in _MADDE_AYIR.split(metin)[1:]:
         h = re.match(r"### K(\d+) · ¶\S+ · (\S+) · (.*)", blok)
-        kutu = re.search(r"\[(.)\] kabul\s+\[(.)\] ret", blok)
+        kutu = _KARAR_KUTULARI.search(blok)
         if not (h and kutu):
             continue
 
@@ -441,6 +464,35 @@ def maddeleri_oku(metin: str) -> list:
 
 def kimlik(m: dict) -> str:
     return hashlib.sha1(f"{m['sinif']}|{m['kural']}|{m['yeni']}".encode()).hexdigest()[:12]
+
+
+def kararlari_tasi(eski: str, yeni: str, uygulanan) -> tuple[str, int, int]:
+    """Tekil ve aynı değişikliklere kabul/ret işaretlerini geri koy."""
+    def imza(m, *, onceki=False):
+        kaynak = m["eski"]
+        if onceki and m["sinif"] == "DEGISTIR" and kimlik(m) in uygulanan:
+            kaynak = m["yeni"]  # Uygulanan satır artık words.md'de eski satırdır.
+        return m["sinif"], m["kural"], kaynak, m["yeni"]
+
+    onceki = maddeleri_oku(eski)
+    simdiki = maddeleri_oku(yeni)
+    eski_sayim = Counter(imza(m, onceki=True) for m in onceki)
+    yeni_sayim = Counter(imza(m) for m in simdiki)
+    kararlar = {}
+    isaretli = 0
+    for m in onceki:
+        isaretli += bool(m["kabul"] or m["ret"])
+        anahtar = imza(m, onceki=True)
+        if m["kabul"] != m["ret"] and eski_sayim[anahtar] == yeni_sayim[anahtar] == 1:
+            kararlar[anahtar] = "[x] kabul   [ ] ret" if m["kabul"] else "[ ] kabul   [x] ret"
+
+    kutular = {m["k"]: kararlar[imza(m)] for m in simdiki if imza(m) in kararlar}
+    giris, *bloklar = _MADDE_AYIR.split(yeni)
+    for i, blok in enumerate(bloklar):
+        no = int(re.match(r"### K(\d+)", blok).group(1))
+        if no in kutular:
+            bloklar[i] = _KARAR_KUTULARI.sub(kutular[no], blok, count=1)
+    return "\n".join([giris, *bloklar]), len(kutular), isaretli - len(kutular)
 
 
 def basliga_ekle(metin: str, baslik: str, satir: str) -> str | None:
@@ -477,7 +529,32 @@ def donmus_eksik(blok: str, bolum: str) -> list:
     return eksik
 
 
-def kararlar(no: int, klasor: Path) -> int:
+def yankiya_ekle(metin: str, giris: str) -> str:
+    """Yeni kaydı son girişin ardına, defter sonundaki eklerden önce koy."""
+    basliklar = list(re.finditer(r"^### #(\d+)", metin, re.M))
+    numaralar = [int(b[1]) for b in basliklar]
+    birlesimler = re.search(
+        r"^## Birleştirilen kayıtlar[ \t]*\n(.*?)(?=^## |\Z)", metin, re.M | re.S
+    )
+    if birlesimler:
+        for satir in re.findall(r"^- (#[\d#, ]+ → #\d+)[ \t]*$", birlesimler[1], re.M):
+            numaralar.extend(map(int, re.findall(r"#(\d+)", satir)))
+    if basliklar:
+        son = basliklar[-1].end()
+        ek = re.search(r"^## ", metin[son:], re.M)
+        kesim = son + ek.start() if ek else len(metin)
+    else:
+        kesim = birlesimler.start() if birlesimler else len(metin)
+
+    sira = max(numaralar, default=0) + 1
+    blok = re.sub(r"^### #?\d*\s*·", f"### #{sira} ·", giris, count=1)
+    blok = re.sub(r"^(### .*)\n(?!\n)", r"\1\n\n", blok, count=1)
+    ana = metin[:kesim].rstrip("\n")
+    ekler = metin[kesim:]
+    return (ana + "\n\n" if ana else "") + blok.rstrip("\n") + "\n" + ("\n" + ekler if ekler else "")
+
+
+def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
     yol = klasor / "oneriler.md"
     if not yol.exists():
         print(f"HATA: {yol} yok: once ./calistir.sh sablon {no} oneriler")
@@ -512,9 +589,14 @@ def kararlar(no: int, klasor: Path) -> int:
         if not m["kabul"] or m["sinif"] == "BILGI" or kimlik(m) in yapilan:
             continue
         if not yayimli:
+            sorunlar.append(f"K{m['k']}: önce {no}. bölümün sonra kararlarını işleyin")
             say["bekliyor"] += 1
             continue
-        if m["sinif"] in ("EKLE", "AD", "DEGISTIR") and not metinde_mi(m["yeni"], bolum):
+        if (
+            m["sinif"] in ("EKLE", "AD", "DEGISTIR")
+            and not (m["sinif"] == "DEGISTIR" and _haric_eklemesi(m["eski"], m["yeni"]))
+            and not metinde_mi(m["yeni"], bolum)
+        ):
             sorunlar.append(f"K{m['k']}: '{kalin(m['yeni'])}' yayımlanmış {no}'da geçmiyor (✓'yi düzeltin)")
             say["uygulanamadı"] += 1
             continue
@@ -550,20 +632,31 @@ def kararlar(no: int, klasor: Path) -> int:
                                 + ", ".join(f"'{e}'" for e in eksik) + " (✓'yi düzeltin)")
                 say["uygulanamadı"] += 1
                 continue
-            sira = max([int(x) for x in re.findall(r"^### #(\d+)", yanki, re.M)] or [0]) + 1
-            blok = re.sub(r"^### #?\d*\s*·", f"### #{sira} ·", m["yeni"], count=1)
-            blok = re.sub(r"^(### .*)\n(?!\n)", r"\1\n\n", blok, count=1)
-            yanki = yanki.rstrip("\n") + "\n\n" + blok + "\n"
+            yanki = yankiya_ekle(yanki, m["yeni"])
             say["yankı"] += 1
         yapilan[kimlik(m)] = f"K{m['k']} {m['sinif']} {m['kural']}"
 
-    if say["bekliyor"] or sorunlar:
+    if kuru:
+        degisenler = [(yol, eski, yeni) for yol, eski, yeni in (
+            (KELIMELER, k0, kelimeler), (YANKI, y0, yanki), (KUYRUK, q0, kuyruk),
+        ) if eski != yeni]
+        print("Önizleme · engeller giderilmeden dosyalara yazılmaz." if sorunlar else "Önizleme")
+        for dosya, eski, yeni in degisenler:
+            for satir in difflib.unified_diff(
+                eski.splitlines(keepends=True), yeni.splitlines(keepends=True),
+                str(dosya) if dosya.exists() else "/dev/null", str(dosya),
+            ):
+                print(satir, end="" if satir.endswith("\n") else "\n\\ No newline at end of file\n")
+        if not degisenler:
+            print("Dosya değişikliği yok.")
+
+    if sorunlar:
         for sorun in sorunlar:
             print(f"  {sorun}")
-        if say["bekliyor"]:
-            print(f"  {say['bekliyor']} madde bekliyor: önce {no}. bölümün sonra kararlarını işleyin.")
-        print("HATA: şablon kararları uygulanmadı.")
+        print("HATA: şablon kararları uygulanamadı." if kuru else "HATA: şablon kararları uygulanmadı.")
         return 1
+    if kuru:
+        return 0
 
     if kelimeler != k0 or yanki != y0 or kuyruk != q0:
         yedek = lotm.yedek_klasoru(f"sablon-oneri-{no}")

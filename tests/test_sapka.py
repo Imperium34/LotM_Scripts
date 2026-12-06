@@ -30,6 +30,19 @@ def test_kayit_grubu_hedefsiz_kalmaz():
     assert sapka.bicimler("lazım") == [("lazım", "lâzım"), ("Lazım", "Lâzım")]
 
 
+def test_hadise_cekimleri_otomatik_duzeltilir(tmp_path):
+    f = tmp_path / "0118.md"
+    f.write_text(
+        "Hadiseyi, hadisenin, ölüm hadiseleri, hadiselerinin, hâdise.\n",
+        encoding="utf-8",
+    )
+
+    assert sapka.uygula(f, sapka.uygulanacak_liste()) == 4
+    assert f.read_text(encoding="utf-8") == (
+        "Hâdiseyi, hâdisenin, ölüm hâdiseleri, hâdiselerinin, hâdise.\n"
+    )
+
+
 def _yazimlar(tmp_path, yml="", md=None):
     yol = tmp_path / "sozluk.yml"
     yol.write_text(yml, encoding="utf-8")

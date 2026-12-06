@@ -3,8 +3,12 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import sablon_oneri as O  # noqa: E402
+import sablon as SB  # noqa: E402
+import sonra as S  # noqa: E402
 
 KELIMELER = """# Words
 
@@ -63,6 +67,17 @@ def test_metinde_mi():
     assert O.metinde_mi("- **ruh çağırma / cin çağırma** — x (笔仙) _85_", b)
 
 
+@pytest.mark.parametrize("ayirici", ["/", " / "])
+def test_firin_karsiliklari_bolumde_ayri_aranir(ayirici):
+    satir = (
+        f"- **Bayan Wendy'nin dükkânı{ayirici}Smyrin Fırını** — "
+        "Mrs. Wendy's/Smyrin Bakery (斯麦尔面包房/斯林面包房). Sahibi Wendy Smyrin"
+    )
+    assert O.metinde_mi(satir, "Bir araya gelip Smyrin Fırını'nı geçtiler.")
+    assert O.metinde_mi(satir, "Bayan Wendy’nin dükkânına uğradılar.")
+    assert not O.metinde_mi(satir, "Bir araya gelip fırını geçtiler.")
+
+
 if __name__ == "__main__":
     for ad, f in list(globals().items()):
         if ad.startswith("test_"):
@@ -110,6 +125,128 @@ def test_notlar_kutusuz_ve_f_deki_ad_h_de_sorulmaz():
     assert O.maddeleri_oku(md)[0]["sinif"] == "EKLE"
 
 
+@pytest.mark.parametrize(
+    ("eski", "yeni", "degis", "gecis_aranir"),
+    [
+        ("", " {hariç: 浆洗女工}", True, False),
+        (" {geniş; hariç: 纺纱女工}", " {geniş; haric: 纺纱女工/浆洗女工}", True, False),
+        (" {hariç: 纺纱女工}", " {hariç: 浆洗女工}", True, True),
+        ("", " {geniş; hariç: 浆洗女工}", True, True),
+        ("", " {hariç: 浆洗女工}", False, True),
+    ],
+)
+def test_haric_eklemesi_yayimlanmis_metinde_gecis_istemez(
+    tmp_path, monkeypatch, eski, yeni, degis, gecis_aranir
+):
+    satir = "- **kadın işçi** — female worker (女工) _90_"
+    kelimeler = "## Period Vocabulary\n\n" + (satir + eski + "\n" if degis else "")
+    teklif = satir + yeni + (" ← DEĞİŞTİRME" if degis else "")
+    sohbet = f"## F — words.md teklifleri\n```md\n## Period Vocabulary\n{teklif}\n```\n"
+    bolum = "Çamaşırcı kadın kapıyı çaldı."
+    md = O.oneriler_kur(118, sohbet, kelimeler, "", bolum=bolum, kuyruk=0)
+    assert ("yayımlanmış 118'da geçmiyor" in md) is gecis_aranir
+
+    kelime_yolu = tmp_path / "words.md"
+    kelime_yolu.write_text(kelimeler, encoding="utf-8")
+    yanki_yolu = tmp_path / "Echo_Notes.md"
+    yanki_yolu.write_text("", encoding="utf-8")
+    (tmp_path / "oneriler.md").write_text(md.replace("[ ] kabul", "[x] kabul"), encoding="utf-8")
+    monkeypatch.setattr(O, "KELIMELER", kelime_yolu)
+    monkeypatch.setattr(O, "YANKI", yanki_yolu)
+    monkeypatch.setattr(O, "KUYRUK", tmp_path / "Harita_Kuyrugu.md")
+    monkeypatch.setattr(O, "bolum_durumu", lambda no: (True, bolum))
+    monkeypatch.setattr(O.lotm, "yedek_klasoru", lambda ad: tmp_path / "yedek")
+
+    assert O.kararlar(118, tmp_path) == int(gecis_aranir)
+    beklenen = kelimeler if gecis_aranir else "## Period Vocabulary\n\n" + satir + yeni + "\n"
+    assert kelime_yolu.read_text(encoding="utf-8") == beklenen
+    assert (tmp_path / O.ISARET).exists() is not gecis_aranir
+
+
+def test_haric_etiketi_karsilik_veya_anahtar_degisimini_muaf_tutmaz():
+    eski = "- **kadın işçi** — female worker (女工) _90_"
+    for yeni in (eski.replace("kadın işçi", "amele"), eski.replace("女工", "女工/工人")):
+        assert not O._haric_eklemesi(eski, yeni + " {hariç: 浆洗女工}")
+
+
+def test_yeniden_kurulan_oneriler_ayni_kararlari_tasir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(SB, "RAPOR", tmp_path)
+    monkeypatch.setattr(O, "KELIMELER", tmp_path / "words.md")
+    monkeypatch.setattr(O, "YANKI", tmp_path / "Echo_Notes.md")
+    monkeypatch.setattr(O, "KUYRUK", tmp_path / "Harita_Kuyrugu.md")
+    monkeypatch.setattr(O, "bolum_durumu", lambda no: (False, ""))
+    O.KELIMELER.write_text(KELIMELER, encoding="utf-8")
+    klasor = tmp_path / "Ch_89"
+    klasor.mkdir()
+    sohbet = klasor / "sohbet.md"
+    sohbet.write_text("## F — words.md teklifleri\n```md\n## Ritual Supplies\n"
+                      "- **kâse** — bowl (碗)\n- **kap** — pot (罐)\n"
+                      "- **bıçak** — knife (刀)\n```\n", encoding="utf-8")
+    assert SB.main(["89", "oneriler"]) == 0
+    oneriler = klasor / "oneriler.md"
+    eski = oneriler.read_text(encoding="utf-8")
+    eski = eski.replace(O.KUTULAR, "[x] kabul [ ] ret [ ] hep", 1)
+    giris, ikinci, ucuncu = eski.split(O.KUTULAR)
+    oneriler.write_text(giris + "[ ] kabul [x] ret [ ] hep" + ikinci
+                         + "[x] kabul [ ] ret [ ] hep" + ucuncu, encoding="utf-8")
+    sohbet.write_text(sohbet.read_text(encoding="utf-8").replace(
+        "- **kâse** — bowl (碗)\n- **kap** — pot (罐)\n- **bıçak** — knife (刀)",
+        "- **kap** — pot (罐)\n- **bıçak** — knife (小刀)\n- **kâse** — bowl (碗)"
+    ), encoding="utf-8")
+    assert SB.main(["89", "oneriler", "--yeniden"]) == 0
+    maddeler = O.maddeleri_oku(oneriler.read_text(encoding="utf-8"))
+    assert [(O.kalin(m["yeni"]), m["kabul"], m["ret"]) for m in maddeler] == [
+        ("kap", False, True), ("bıçak", False, False), ("kâse", True, False),
+    ]
+    assert "2 karar korundu · önceki 1 karar taşınmadı" in capsys.readouterr().out
+
+
+def test_yeniden_kurulan_oneriler_uygulanmis_degisikligi_tasir():
+    eski = "- **mum** — candle (蜡烛)"
+    yeni = eski + " {hariç: 白蜡烛}"
+    onceki = "\n" + O.madde(1, "DEGISTIR", "Ritual Supplies", eski, yeni)
+    onceki = onceki.replace("[ ] kabul", "[x] kabul")
+    sonuc = "\n" + O.madde(2, "DEGISTIR", "Ritual Supplies", yeni, yeni)
+    madde, = O.maddeleri_oku(onceki)
+
+    tasinan, sayi, kayip = O.kararlari_tasi(onceki, sonuc, {O.kimlik(madde)})
+    assert (sayi, kayip) == (1, 0)
+    assert O.maddeleri_oku(tasinan)[0]["kabul"]
+    assert O.kararlari_tasi(onceki, sonuc, set()) == (sonuc, 0, 1)
+
+
+def test_karar_onizleme_farklari_ve_engelleri_yazmadan_gosterir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(SB, "RAPOR", tmp_path)
+    monkeypatch.setattr(O, "KELIMELER", tmp_path / "words.md")
+    monkeypatch.setattr(O, "YANKI", tmp_path / "Echo_Notes.md")
+    monkeypatch.setattr(O, "KUYRUK", tmp_path / "Harita_Kuyrugu.md")
+    monkeypatch.setattr(O, "bolum_durumu", lambda no: (True, "Kâse. Kara yeşil leke."))
+    O.KELIMELER.write_text(KELIMELER, encoding="utf-8")
+    O.YANKI.write_text("# Echo\n", encoding="utf-8")
+    klasor = tmp_path / "Ch_89"
+    klasor.mkdir()
+    oneriler = klasor / "oneriler.md"
+    metin = "# Öneriler\n\n" + "\n\n".join([
+        O.madde(1, "EKLE", "Ritual Supplies", "(yeni)", "- **kâse** — bowl (碗)"),
+        O.madde(2, "YANKI", "Leke", "(yeni)", '### # · Leke\n- **Donmuş:** "kara yeşil"'),
+        O.madde(3, "HARITA", "Chris", "(yeni)", "- **Chris** · yeni not"),
+    ])
+    engelli = metin + "\n\n" + "\n\n".join([
+        O.madde(4, "EKLE", "Ritual Supplies", "(yeni)", "- **kalem** — pen (笔)"),
+        O.madde(5, "YANKI", "Bulut", "(yeni)", '### # · Bulut\n- **Donmuş:** "mavi bulut"'),
+    ])
+    for icerik, kod in ((engelli, 1), (metin, 0)):
+        oneriler.write_text(icerik.replace("[ ] kabul", "[x] kabul"), encoding="utf-8")
+        onceki = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+        assert SB.main(["89", "--kararlar", "--kuru"]) == kod
+        cikti = capsys.readouterr().out
+        assert "+- **kâse** — bowl (碗)" in cikti
+        assert "+### #1 · Leke" in cikti
+        assert "+- [89] **Chris** · yeni not" in cikti
+        assert ("K4:" in cikti and "K5 (Bulut)" in cikti) is bool(kod)
+        assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == onceki
+
+
 BOSLUK = """- **Chris** · YENİ · eksik giriş: haritada girişi yok; ¶66 ve ¶69'dan çıkarıldı.
   - Yap: Kısa, resmî, muamelat avukatı dili.
   - Ayar: 87 ¶66: Klein'a ilk selamı.
@@ -117,6 +254,48 @@ BOSLUK = """- **Chris** · YENİ · eksik giriş: haritada girişi yok; ¶66 ve 
 - Klein, Benson: yok.
 - **Dunn:** haritadan.
 """
+
+
+def test_yanki_uygulamasi_defter_sonundaki_ekleri_korur(tmp_path, monkeypatch, capsys):
+    defter = tmp_path / "Echo_Notes.md"
+    kelimeler = tmp_path / "words.md"
+    kelimeler.write_text(KELIMELER, encoding="utf-8")
+    ana = "# Yankı Defteri\n\n### #11 · Asıl kayıt\n\n- **Kurulum:** 80\n"
+    ekler = "## Birleştirilen kayıtlar\n\n- #350, #351 → #11\n\n## Kullanım\n\nEk bilgi.\n"
+    onceki = ana + "\n" + ekler
+    defter.write_text(onceki, encoding="utf-8")
+    monkeypatch.setattr(O, "KELIMELER", kelimeler)
+    monkeypatch.setattr(O, "YANKI", defter)
+    monkeypatch.setattr(O, "KUYRUK", tmp_path / "Harita_Kuyrugu.md")
+    monkeypatch.setattr(O, "bolum_durumu", lambda no: (True, "Kara yeşil ve mavi."))
+    monkeypatch.setattr(O.lotm, "yedek_klasoru", lambda ad: tmp_path / "yedek")
+    teklifler = [
+        O.madde(1, "YANKI", "Leke", "(yeni)", '### # · Leke\n- **Kurulum:** 89\n- **Donmuş:** "kara yeşil"'),
+        O.madde(2, "YANKI", "Bulut", "(yeni)", '### # · Bulut\n- **Kurulum:** 89\n- **Donmuş:** "mavi"'),
+    ]
+    (tmp_path / "oneriler.md").write_text(
+        ("# Öneriler\n\n" + "\n\n".join(teklifler)).replace("[ ] kabul", "[x] kabul"),
+        encoding="utf-8",
+    )
+
+    assert O.kararlar(89, tmp_path, kuru=True) == 0
+    assert "+### #352 · Leke" in capsys.readouterr().out
+    assert defter.read_text(encoding="utf-8") == onceki
+    assert not (tmp_path / O.ISARET).exists()
+    assert not (tmp_path / "yedek").exists()
+
+    assert O.kararlar(89, tmp_path) == 0
+    yeni = defter.read_text(encoding="utf-8")
+    assert yeni.startswith(ana)
+    assert yeni.endswith(ekler)
+    assert yeni.index("### #352 · Leke") < yeni.index("### #353 · Bulut") < yeni.index(ekler)
+    assert (tmp_path / "yedek" / defter.name).read_text(encoding="utf-8") == onceki
+    girdiler = S.yanki_girisleri(yeni)
+    assert girdiler[11] == S.yanki_girisleri(onceki)[11]
+    assert S.yanki_secimi(89, girdiler) == [352, 353]
+
+    assert O.kararlar(89, tmp_path) == 0
+    assert defter.read_text(encoding="utf-8") == yeni
 
 
 def test_bosluk_maddeleri_ve_kuyruk():

@@ -52,6 +52,7 @@
 #                             Geri almak: ./calistir.sh duzelt --geri-al <yedek>
 #                             (bkz. duzelt.py)
 #      ./calistir.sh toplu    terim tutarliligi (sozluk + words.md), tablo
+#      ./calistir.sh dua [N ...]    dua ve tazim kaliplari, bilgi ve inceleme
 #      ./calistir.sh belgeler ses haritalari + istemler: yazim, orneklerde eski
 #                             kelime, yalniz-Klein isaretleri, K/N kimlikleri
 #      ./calistir.sh takvim   bolum adlari tekrarlaniyor mu, tarihler carsamba/
@@ -602,6 +603,22 @@ adim_toplu() {
   return "$kod"
 }
 
+adim_dua() {
+  local gecici kod
+  mavi "Dua ve tazim kalıpları (bilgi ve inceleme)..."
+  mkdir -p "$RAPOR" || return 2
+  gecici=$(mktemp "$RAPOR/.dua.XXXXXX") || return 2
+  if python3 "$TOOLS/dua_denetle.py" "$@" > "$gecici" &&
+     mv -fT -- "$gecici" "$RAPOR/dua.txt"; then
+    cat "$RAPOR/dua.txt" || return 2
+    yesil "  -> Reports/dua.txt"
+  else
+    kod=$?
+    rm -f -- "$gecici"
+    return "$kod"
+  fi
+}
+
 adim_belgeler() {
   mavi "[8/10] Ses haritalari ve istemler..."
   # Taslak ureten model bu belgeleri okur ve ORNEKLERI taklit eder; bolumlere
@@ -809,6 +826,7 @@ adim_hepsi() {
   kos bicim adim_bicim || true
   kos sapka adim_sapka || true
   kos toplu adim_toplu || true
+  kos dua adim_dua || true
   kos belgeler adim_belgeler || true
   mavi "[9/10] Arsivin cilt tablosu guncel mi..."
   kos ciltler adim_ciltler || true
@@ -835,6 +853,7 @@ Bakım
   ./calistir.sh hepsi --otomatik [--kuru] [--model M] [--motor MOTOR] [--sure S]
   ./calistir.sh test [pytest seçenekleri]  Örnek: test -k test_calistir
   ./calistir.sh kontrol | denetim | lint | bicim | sapka | toplu | belgeler
+  ./calistir.sh dua [N ...]               Dua ve tazim kalıpları, bilgi ve inceleme
   ./calistir.sh tarama | etiket            İngilizceyi tara, ardından sözlük etiketlerini yaz
   ./calistir.sh bicim-taban | sapka-taban
   ./calistir.sh takvim [--bolum N]
@@ -844,6 +863,7 @@ Bakım
 
 Bölüm ve çeviri
   ./calistir.sh durum [N]                 Durum ve sıradaki komut
+  ./calistir.sh durum --bekleyen          İşlem bekleyen bölümler ve komutları
   ./calistir.sh bolum [N]                 Tek bölümü denetle (varsayılan: son bölüm)
   ./calistir.sh hazirla N | once N | sablon N
   ./calistir.sh cevir N [--sonra] [--hazirla|--kuru] [--model M]
@@ -900,6 +920,12 @@ case "$komut" in
     done
     ;;
   takvim | test) ;;  # Alt komuta seçenek iletir.
+  dua)
+    if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then kullanim; exit 0; fi
+    for no in "$@"; do
+      bolum_numarasi "$no" >/dev/null || kullanim_hatasi "dua: geçersiz bölüm numarası: $no"
+    done
+    ;;
   bolum | hazirla | ciltler | dogrula | kontrol | denetim | lint | bicim | bicim-taban | sapka | sapka-taban | toplu | belgeler | kanca | tarama | etiket)
     if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then kullanim; exit 0; fi
     case "$komut" in
@@ -928,6 +954,7 @@ case "$komut" in
     ;;
   test) adim_test "$@" ;;
   takvim) adim_takvim "$@" ;;
+  dua) adim_dua "$@" ;;
   hazirla)
     no=$(bolum_numarasi "$1") || kullanim_hatasi "hazirla: geçersiz bölüm numarası: $1"
     depo_dogrula

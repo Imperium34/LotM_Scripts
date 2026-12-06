@@ -12,6 +12,7 @@ import cevir
 import inceleme_sunucu
 import lotm
 import once
+import sablon_oneri
 import sonra
 import takvim_denetle
 from karar_yazimi import otomatik_gunluk
@@ -129,24 +130,47 @@ def bolum_denetimi(bolum: sonra.Bolum) -> tuple[str, bool]:
     return f"güncel · {durum} (çıkış {kod}, {dikkat} dikkat satırı) ({yol})", False
 
 
+def sablon_onerileri(b: sonra.Bolum, *, inceleme_tamam: bool) -> tuple[str, str | None]:
+    kip = inceleme_sunucu.Kip("sablon")
+    yol = kip.yol(b.no)
+    if not yol.is_file() and not (yol.parent / "sohbet.md").is_file():
+        return "", None
+    if not inceleme_tamam or not (b.klasor / sonra.KARARLAR_ISLENDI).is_file():
+        return "sonra kararları işlendikten sonra", None
+
+    komut = f"sablon {b.no}"
+    if not yol.is_file():
+        return "öneri raporu eksik", f"{komut} oneriler"
+    maddeler = [m for m in sablon_oneri.maddeleri_oku(_oku(yol)) if m["sinif"] != "BILGI"]
+    if any(m["kabul"] == m["ret"] for m in maddeler):
+        return "öneriler inceleme bekliyor", f"{komut} incele"
+    if not maddeler:
+        return "karar gerektiren öneri yok", None
+    if kip.islenmis(b.no):
+        return "tamamlandı · kararlar işlendi", None
+    return "öneri kararları işlenmeyi bekliyor", f"{komut} --kararlar"
+
+
 def ilk_bekleyen() -> sonra.Bolum | None:
-    """Yayımlanmış bölümlerde açık veya uygulanmamış inceleme kararlarına bakılır."""
+    """Çeviri, inceleme veya şablon önerisi bekleyen ilk bölüm."""
     kip = inceleme_sunucu.Kip("sonra")
     for no in range(1, lotm.SON_BOLUM + 1):
         b = sonra.Bolum(no, parti_boyu=6000)
         if not b.dosya.is_file():
             return b
         if kip.islenmis(no):
+            if sablon_onerileri(b, inceleme_tamam=inceleme(b)[1] is None)[1]:
+                return b
             continue
-        inceleme = _oku(kip.yol(no))
+        rapor = _oku(kip.yol(no))
         if (not sonra.yayim_tarihi_gecti(_oku(b.dosya))
-                or inceleme_sunucu.isaretsiz(inceleme)
-                or _isaretli_karar_sayisi(inceleme)):
+                or inceleme_sunucu.isaretsiz(rapor)
+                or _isaretli_karar_sayisi(rapor)):
             return b
     return None
 
 
-def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
+def bolum_adimi(b: sonra.Bolum) -> tuple[list[tuple[str, str]], str | None, str]:
     no = b.no
     h, s, komut = hazirlik(no)
     ceviri_var = b.dosya.is_file()
@@ -156,6 +180,7 @@ def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
         if tarih:
             ceviri += f" · yayın tarihi {tarih:%Y-%m-%d %H:%M %z}"
         inceleme_durumu, komut = inceleme(b)
+        adim = inceleme_durumu
     else:
         klasor = cevir.RAPOR / f"Ch_{no}"
         ceviri = "bölüm dosyası eksik"
@@ -164,13 +189,52 @@ def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
         elif _oku(klasor / "girdi.md").strip():
             ceviri += " · girdi kayıtlı"
         inceleme_durumu = "çeviriden sonra"
+        adim = {"once": f"{h} · {s}", "sablon": s}.get((komut or "").split(" ", 1)[0], ceviri)
         komut = komut or f"cevir {no}"
 
     satirlar = [("Hazırlık", h), ("Şablon", s), ("Çeviri", ceviri), ("İnceleme", inceleme_durumu)]
+    oneriler, oneri_komutu = sablon_onerileri(b, inceleme_tamam=ceviri_var and komut is None)
+    if oneriler:
+        satirlar.append(("Şablon önerisi", oneriler))
+        if oneri_komutu:
+            komut, adim = oneri_komutu, oneriler
+    return satirlar, komut, adim
+
+
+def bekleyenleri_yaz() -> None:
+    """Başlanmış bölümleri ve sıradaki eksik çeviriyi numara sırasıyla göster."""
+    sablon_kipi = inceleme_sunucu.Kip("sablon")
+    ilk_eksik_goruldu = False
+    bulundu = False
+    for no in range(1, lotm.SON_BOLUM + 1):
+        b = sonra.Bolum(no, parti_boyu=6000)
+        if not b.dosya.is_file():
+            if ilk_eksik_goruldu and not (
+                b.sablon.is_file()
+                or b.klasor.is_dir()
+                or (cevir.RAPOR / f"Ch_{no}").is_dir()
+                or (once.RAPOR / f"Ch_{no}").is_dir()
+                or (once.HAZIRLIK / f"Ch_{no}_terimler.md").is_file()
+                or sablon_kipi.yol(no).parent.is_dir()
+            ):
+                continue
+            ilk_eksik_goruldu = True
+        _satirlar, komut, adim = bolum_adimi(b)
+        if komut:
+            bulundu = True
+            print(f"{no:4}  {adim}\n      ./calistir.sh {komut}")
+    if not bulundu:
+        print("İşlem bekleyen bölüm yok.")
+
+
+def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
+    no = b.no
+    satirlar, komut, _adim = bolum_adimi(b)
     denetim_yenile = False
     if denetim:
-        metin, denetim_yenile = bolum_denetimi(b) if ceviri_var else ("çeviriden sonra", False)
-        satirlar.append(("Bölüm denetimi", metin))
+        metin, denetim_yenile = bolum_denetimi(b) if b.dosya.is_file() else ("çeviriden sonra", False)
+        konum = 4  # Hazırlık, şablon, çeviri ve incelemeden sonra.
+        satirlar.insert(konum, ("Bölüm denetimi", metin))
 
     print(f"# Bölüm {no}\n")
     for ad, metin in satirlar:
@@ -187,7 +251,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("no", type=int, nargs="?", metavar="BOLUM",
                     help="numara verilirse bölüm denetimi de gösterilir")
-    no = ap.parse_args(argv).no
+    ap.add_argument("--bekleyen", action="store_true", help="işlem bekleyen bölümleri ve komutlarını listele")
+    args = ap.parse_args(argv)
+    no = args.no
+    if args.bekleyen:
+        if no is not None:
+            ap.error("--bekleyen ile bölüm numarası birlikte kullanılamaz")
+        bekleyenleri_yaz()
+        return 0
     if no is None:
         b = ilk_bekleyen()
         if b is None:

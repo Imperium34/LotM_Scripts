@@ -48,7 +48,7 @@ varyantlar:
   - kavram: "pound / libre"
     dogru: "libre"
     yanlis: ["yarım kiloluk", "yarım kiloya", "yarım kilo", "kiloluk"]
-    istisna: ["yarım kiloya tekabül"]   # Ch3'teki tek seferlik tanım cümlesi
+    istisna: ["yarım kiloya tekabül", "Bir libre aşağı yukarı yarım kilo"]   # Ch3'teki tek seferlik tanım cümlesi
     not: "Ch3 libre = yarım kilo dönüşümünü bir kez kuruyor; sonrasında libre kullanılmalı."
 
   - kavram: "lamb / kuzu"
@@ -73,6 +73,22 @@ varyantlar:
       Firasetimi: "Firaset'imi"
       Firasetin: "Firaset'in"
     not: "Terim adı büyük harfli; ek kesmeyle ayrılır (24 Eki taraması, 35/37/39/44/45)."
+
+  # Hitap değişince ek de değişebilir. Bu kurallar bulgu verir.
+  - kavram: "Azik hitabı"
+    dogru: "Azik Bey"
+    yanlis: ["Bay Azik"]
+    tam_kelime: true
+
+  - kavram: "Gawain hitabı"
+    dogru: "Gawain Bey"
+    yanlis: ["Bay Gawain"]
+    tam_kelime: true
+
+  - kavram: "Lawson hitabı"
+    dogru: "Lawson Bey"
+    yanlis: ["Bay Lawson"]
+    tam_kelime: true
 
 # ---------------------------------------------------------------
 # 2. YASAKLI BİÇİMLER
@@ -255,7 +271,7 @@ donem_uyumu:
 # ---------------------------------------------------------------
 # Lint "ÖZEL AD ADAYLARI"nda listelenip ad OLMAYAN kelimeler (ya da kural
 # istemeyen adlar). Sözlükte Türkçe adı geçen kelimeler zaten elenir.
-ozel_ad_disi: ["Ece", "Rabb"]
+ozel_ad_disi: ["Ece", "Rabb", "Jotun"]
 # En az kaç geçişte aday sayılsın.
 ozel_ad_esik: 3
 
@@ -266,7 +282,7 @@ ozel_adlar:
   Mingrui:
     dogru_ekler: ["nin", "ye", "yi", "den", "de"] # Min-gruy
 
-  # --- The Tarot Club (Vol 1) ---
+  # --- The Tarot Club ---
   Alger:
     dogru_ekler: ["ın", "a", "ı", "dan", "da"] # Al-cır
   Wilson:
@@ -279,6 +295,14 @@ ozel_adlar:
     dogru_ekler: ["in", "e", "i", "ten", "te"] # De-rik (Takes 't' mutation)
   Susie:
     dogru_ekler: ["nin", "ye", "yi", "den", "de"] # Su-zi (ünlüyle biter - Audrey's dog)
+  Derecha:
+    dogru_ekler: ["nın", "ya", "yı", "dan", "da"]  # metin + tahmin
+  Mertebesi:
+    dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # tahmin
+  Fors:
+    dogru_ekler: ["un", "a", "u", "tan", "ta"]  # metin + tahmin
+  Wall:
+    dogru_ekler: ["un", "a", "u", "dan", "da"]  # metinden
 
   # --- Klein's Family & Friends ---
   Benson:
@@ -345,6 +369,8 @@ ozel_adlar:
     dogru_ekler: ["in", "e", "i", "den", "de"] # A-ma-nay-sis
   Roselle:
     dogru_ekler: ["in", "e", "i", "den", "de"] # Ro-zel
+  Henry:
+    dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # metin + tahmin
 
   # --- Antagonists & Suspects (Volume 1) ---
   Tris:
@@ -375,6 +401,8 @@ ozel_adlar:
     dogru_ekler: ["in", "e", "i", "ten", "te"] # İns (Takes 't' mutation)
   Zangwill:
     dogru_ekler: ["in", "e", "i", "den", "de"] # Zang-vil
+  Zaratul:
+    dogru_ekler: ["un", "a", "u", "dan", "da"]  # metin + tahmin
 
   # --- Locations ---
   Backlund:
@@ -383,6 +411,8 @@ ozel_adlar:
     dogru_ekler: ["in", "e", "i", "den", "de"] # Tin-gen
   Hornacis:
     dogru_ekler: ["in", "e", "i", "ten", "te"]  # Hor-ney-şis
+  Intis:
+    dogru_ekler: ["in", "e", "i", "ten", "te"]  # metinden
 
   # --- Tingen Residents & Minor Characters ---
   Anna:
@@ -419,6 +449,22 @@ ozel_adlar:
     dogru_ekler: ["in", "e", "i", "den", "de"] # Roç-el
   Borgia:
     dogru_ekler: ["nın", "ya", "yı", "dan", "da"]  # Bor-ciya
+  Bogda:
+    dogru_ekler: ["nın", "ya", "yı", "dan", "da"]  # metinden
+  Glaint:
+    dogru_ekler: ["in", "e", "i", "ten", "te"]  # metin + tahmin
+  Harriet:
+    dogru_ekler: ["in", "e", "i", "ten", "te"]  # metin + tahmin
+  Deweyville:
+    dogru_ekler: ["in", "e", "i", "den", "de"]  # metin + tahmin
+  Lawson:
+    dogru_ekler: ["ın", "a", "ı", "dan", "da"]  # metin + tahmin
+  Gawain:
+    dogru_ekler: ["in", "e", "i", "den", "de"]  # metinden
+  Tolle:
+    dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # metin + tahmin
+  Christina:
+    dogru_ekler: ["nın", "ya", "yı", "dan", "da"]  # metin + tahmin
 
 # ---------------------------------------------------------------
 # 5c. EKLENMİŞ SÜS (sonra.py inceleme katmanı; lint bu anahtarı okumaz)

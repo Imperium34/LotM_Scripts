@@ -30,6 +30,7 @@ Kullanim:
     sablon.py 86 oneriler         sohbet.md'nin F / G / H'sini oneriler.md'ye (bkz. sablon_oneri.py)
     sablon.py 86 incele           oneriler.md'yi inceleme sayfasinda ac (k / r / e, A uygular)
     sablon.py 86 --kararlar       kabul edilenleri words.md / Echo_Notes.md'ye yaz
+    sablon.py 86 --kararlar --kuru  kabul edilenlerin dosya farklarını ve engellerini göster
     sablon.py 86 --kopyala        model yok: sohbette duzeltilen Reports/sablon/Ch_86/Ch_86.md'yi
                                   yeniden Tools/Schemas'a koy (yedekler) ve denetle
     sablon.py 86 --model M        (varsayilan opus[1m]; LOTM_SABLON_MODEL)
@@ -412,32 +413,33 @@ def _eylem_oneriler(no: int, klasor: Path, yeniden: bool) -> int:
     if not sohbet.exists():
         print(f"HATA: {sohbet} yok")
         return 1
-    if (
-        cikti.exists()
-        and re.search(r"\[[xX✓✔]\] (kabul|ret)", _oku_metin(cikti))
-        and not yeniden
-    ):
+    eski = _oku_metin(cikti)
+    if not yeniden and any(m["kabul"] or m["ret"] for m in O.maddeleri_oku(eski)):
         print(f"HATA: {cikti} işaretli maddeler taşıyor; yeniden kurmak için --yeniden")
         return 1
     hazir, bolum = O.bolum_durumu(no)
-    lotm.atomik_yaz(
-        cikti,
-        O.oneriler_kur(
-            no,
-            _oku_metin(sohbet),
-            _oku_metin(O.KELIMELER),
-            _oku_metin(O.YANKI),
-            _oku_metin(SABLONLAR / f"Ch_{no}.md"),
-            _oku_metin(SABLONLAR / f"Ch_{no}_zh.tsv"),
-            bolum if hazir else "",
-        ),
+    yeni = O.oneriler_kur(
+        no,
+        _oku_metin(sohbet),
+        _oku_metin(O.KELIMELER),
+        _oku_metin(O.YANKI),
+        _oku_metin(SABLONLAR / f"Ch_{no}.md"),
+        _oku_metin(SABLONLAR / f"Ch_{no}_zh.tsv"),
+        bolum if hazir else "",
     )
+    if yeniden and eski:
+        kayit = json.loads(_oku_metin(klasor / O.ISARET) or "{}")
+        yeni, tasinan, tasinamayan = O.kararlari_tasi(eski, yeni, kayit.get("uygulandi", {}))
+        print(f"{tasinan} karar korundu · önceki {tasinamayan} karar taşınmadı")
+    if yeni != eski:
+        lotm.atomik_yaz(cikti, yeni)
     if not hazir:
         print(
             f"UYARI: {no} henüz yayımlanmadı ya da sonra kararları işlenmedi: metin denetimi yok, "
             "uygulama bekler. Çeviri ve sonra'dan sonra 'oneriler --yeniden' daha iyi."
         )
-    print(f"{cikti}\nİnceleme: ./calistir.sh sablon {no} incele   Uygula: ./calistir.sh sablon {no} --kararlar")
+    print(f"{cikti}\nİnceleme: ./calistir.sh sablon {no} incele")
+    print(f"Önizleme: ./calistir.sh sablon {no} --kararlar --kuru   Uygula: ./calistir.sh sablon {no} --kararlar")
     return 0
 
 
@@ -615,11 +617,11 @@ def _yerine_koy_ve_denetle(no: int, klasor: Path, oturum: str, kurulu=None) -> i
     print()
     print(f"Sablon:  {hedef}")
     print(f"Sohbet:  {klasor / 'sohbet.md'}  (F / G / H önerileri)")
-    print(f"Oneriler: ./calistir.sh sablon {no} oneriler")
     if oturum:
         devam = f"./calistir.sh sablon {no} devam   (= cd {KOK} && claude --resume {oturum})"
         print(f"Oturum:  {oturum}")
         print(f"Sohbete devam:  {devam}")
+    print(f"Çeviri ve sonra kararlarından sonra: ./calistir.sh sablon {no} oneriler")
     return p.returncode
 
 
@@ -757,7 +759,8 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
         help="devam: oturumu sohbet olarak ac (claude --resume); oneriler: sohbet.md -> "
              "oneriler.md; incele: oneriler.md'yi inceleme sayfasinda ac",
     )
-    ap.add_argument("--kuru", action="store_true", help="model çağırmadan şablon girdilerini hazırla")
+    ap.add_argument("--kuru", action="store_true",
+                    help="şablon girdilerini hazırla veya --kararlar ile dosya farklarını önizle")
     ap.add_argument("--manuel", action="store_true",
                     help="web sohbeti icin girdileri Reports/sablon/Ch_N-manuel/'e yaz")
     ap.add_argument("--uzerine-yaz", action="store_true", help="var olan Tools/Schemas/Ch_N.md'yi yedekleyip degistir")
@@ -765,7 +768,7 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
         "--kararlar", action="store_true",
         help="oneriler.md'de kabul edilenleri uygula (words.md; Echo_Notes sonra N --kararlar'dan sonra)",
     )
-    ap.add_argument("--yeniden", action="store_true", help="oneriler: isaretli oneriler.md'yi yeniden kur")
+    ap.add_argument("--yeniden", action="store_true", help="oneriler: değişmeyen kararları koruyarak yeniden kur")
     ap.add_argument(
         "--kopyala", action="store_true",
         help="model yok: Reports/sablon/Ch_N/'deki sablonu (sohbette duzeltilmis) Tools/Schemas'a koy, denetle",
@@ -782,7 +785,7 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
     ap.add_argument("--sure", type=int, default=3600, help="saniye (varsayilan 3600)")
     a = ap.parse_args(argv)
 
-    bayraklar = [ad for ad, var in (("--kararlar", a.kararlar), ("--kuru", a.kuru),
+    bayraklar = [ad for ad, var in (("--kararlar", a.kararlar), ("--kuru", a.kuru and not a.kararlar),
                                    ("--kopyala", a.kopyala), ("--manuel", a.manuel)) if var]
     if len(bayraklar) > 1:
         ap.error(f"birlikte kullanilamaz: {', '.join(bayraklar)}")
@@ -827,7 +830,7 @@ def main(argv=None) -> int:
         return _eylem_incele(no, klasor)
     if a.kararlar:
         import sablon_oneri as O
-        return O.kararlar(no, klasor)
+        return O.kararlar(no, klasor, kuru=a.kuru)
     if a.kopyala:
         return _eylem_kopyala(no, klasor)
     return _eylem_uret(a, klasor)

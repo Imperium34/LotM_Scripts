@@ -1,0 +1,133 @@
+# Türkçe asıl sözler words.md XII'den okunur. Kalıplar yalnız kaynak biçimine göre ek getirir.
+- ad: Soytarı'nın Tazim İsmi
+  donmus: 不属于这个时代的愚者
+  ayir: virgül
+  satirlar:
+    - - zh: 不属于这个时代的愚者啊
+        tr: ["Ey {küçük}", "ey {küçük}"]
+      - zh: 不属于这个时代的愚者
+    - - zh: 你是灰雾之上的神秘主宰
+        tr: ["sen {küçük}sın", "Sen {küçük}sın"]
+      - zh: 灰雾之上的神秘主宰
+        tr: ["{satır}", "{küçük}"]
+    - - zh: 你是执掌好运的黄黑之王
+        tr: ["sen {küçük}sın", "Sen {küçük}sın"]
+      - zh: 执掌好运的黄黑之王
+        tr: ["{satır}", "{küçük}"]
+
+- ad: Ebedî Gece'nin yoksullar duası
+  donmus: 他们赤身裸体，无衣无食，在寒冷中毫无遮掩
+  ayir: alıntı
+  satirlar:
+    - - zh: 他们赤身裸体，无衣无食，在寒冷中毫无遮掩
+    - - zh: 他们被大雨淋湿，因为没有躲避之处，就紧抱磐石
+    - - zh: 他们是孩子被夺走的母亲，他们是失去了希望的孤儿，他们是被逼离开了正道的穷人
+    - - zh: 黑夜没有放弃他们，给予了他们眷顾
+
+- ad: Fırtınalar Kitabı'nın hükmü
+  donmus: 不可试探神
+  satirlar:
+    - - zh: 不可试探神
+
+- ad: Tarot Cemiyeti'nin irade cevabı
+  donmus: 遵从您的意志
+  satirlar:
+    - - zh: 遵从您的意志
+        sonrası_hariç: 首席阁下
+      - zh: 遵从您的意愿
+      - zh: 遵循您的意志
+      - zh: 您的意愿就是我们的意志
+
+- ad: Tarot azasının tekil kabulü
+  donmus: 您的意愿就是我的意志
+  satirlar:
+    - - zh: 您的意愿就是我的意志
+
+- ad: Soytarı'nın isim yasağı
+  donmus: 没有我的允许，不得诵念我的名
+  satirlar:
+    - - zh: 没有我的允许，不得诵念我的名
+
+- ad: Hanass'ın ayna kehaneti efsunu
+  donmus: 徘徊不去的英灵
+  ayir: virgül
+  satirlar:
+    - - zh: 徘徊不去的英灵
+    - - zh: 真实造物主的眷属
+    - - zh: 凝视命运的眼睛
+
+- ad: Geceyarısı Şairi'nin uyku ilahisi
+  donmus: 花开一度后将与世长辞
+  ayir: alıntı
+  satirlar:
+    - - zh: 啊恐惧的威胁绯红的希冀
+      - zh: 啊恐惧的危险绯红的希冀
+    - - zh: 起码一事是真此生飞逝
+    - - zh: 一事是真啊其余皆谎
+    - - zh: 花开一度后将与世长辞
+
+- ad: Dört adımlık şans artırma efsunu
+  donmus: 福生玄黄
+  ayir: numaralı
+  ara_paragraf: 3
+  satirlar:
+    - - zh: 福生玄黄仙尊
+    - - zh: 福生玄黄天君
+    - - zh: 福生玄黄上帝的近似意译
+        tr: ["{satır}'nın"]
+      - zh: 福生玄黄上帝
+    - - zh: 福生玄黄天尊的纯鲁恩语音译
+        tr: ["{satır}'nin"]
+      - zh: 福生玄黄天尊
+
+- ad: Kızıl'ın kudretini niyaz
+  donmus: 我祈求绯红的力量
+  satirlar:
+    - - zh: 我祈求绯红的力量
+
+- ad: İnayet niyazı
+  donmus: 我祈求您的眷顾
+  satirlar:
+    - - zh: 我祈求您的眷顾
+
+- ad: Şeamet ve Dehşet'in kudretini niyaz
+  donmus: 我祈求厄难与恐惧的力量
+  satirlar:
+    - - zh: 我祈求厄难与恐惧的力量
+
+- ad: Ebedî Gece Tanrıçası'na hitap
+  donmus: 黑夜女神啊
+  satirlar:
+    - - zh: 黑夜女神啊
+
+- ad: Gece'nin kudretini niyaz
+  donmus: 我祈求黑夜的力量
+  satirlar:
+    - - zh: 我祈求黑夜的力量
+
+- ad: Sırrakadem'in kudretini niyaz
+  donmus: 我祈求隐秘的力量
+  satirlar:
+    - - zh: 我祈求隐秘的力量
+
+- ad: Tanrıça'nın inayetini niyaz
+  donmus: 我祈求女神的眷顾
+  satirlar:
+    - - zh: 我祈求女神的眷顾
+
+- ad: Kızıl Ay'ın otu
+  donmus: 属于红月的草药
+  satirlar:
+    - - zh: 属于红月的草药
+
+- ad: Bitkiden kudret isteyen efsun
+  donmus: 请将力量传递给我的咒文
+  satirlar:
+    - - zh: 请将力量传递给我的咒文
+        tr: ["{satır}", "{küçük}"]
+
+- ad: Ayna kehanetinin hitabı
+  donmus: 魔镜魔镜
+  satirlar:
+    - - zh: 魔镜魔镜
+        tr: ["{satır}", "{küçük}"]

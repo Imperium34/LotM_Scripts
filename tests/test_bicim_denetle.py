@@ -54,7 +54,7 @@ def test_mektup_hitabi_virgulle_kapanabilir(tmp_path):
 
 def test_k03_tarih_ve_kapi_numarasi_sayilmaz():
     import bicim_denetle as B
-    assert B._RAKAM_TARIH_SONRA.match(" Mayıs. Bay Azik")
+    assert B._RAKAM_TARIH_SONRA.match(" Mayıs. Azik Bey")
     assert B._RAKAM_TARIH_SONRA.match("'sinde yani")
     assert B._RAKAM_TARIH_ONCE.search("Hatta ayın ")
     assert B._RAKAM_ADRES_SONRA.match(" Nergis Sokağı'nın kapısında")
