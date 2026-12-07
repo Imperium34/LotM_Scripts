@@ -161,3 +161,36 @@ def test_ikinci_motor_varsayilan_ve_secimler(tmp_path, monkeypatch):
     assert M.ikinci_motor("codex", {"sadakat2": "antigravity"}) == "antigravity"
     monkeypatch.setenv("LOTM_CODEX", str(tmp_path / "yok-boyle"))
     assert M.ikinci_motor("antigravity") == "claude"
+
+
+def test_model_param_codex_agy_ve_dususte_sizmaz(tmp_path, monkeypatch):
+    codex_args = _codex(tmp_path, monkeypatch)
+    # Eski claude-only 'model' parametresi codex'e sizmamali (sonra/cevir uyumlulugu)
+    s = M.calistir("girdi", "codex", model="sonnet", sure=30, cwd=tmp_path, kota={})
+    assert s.ok and "sonnet" not in codex_args.read_text()
+
+    # Acik motor_model yalniz hedef motora uygulanir
+    s = M.calistir(
+        "girdi", "codex", motor_model="o4-mini", sure=30, cwd=tmp_path,
+        codex_sandbox="workspace-write", kota={},
+    )
+    assert s.ok and "-m o4-mini" in codex_args.read_text() and "-s workspace-write" in codex_args.read_text()
+
+    agy_args = _agy(tmp_path, monkeypatch)
+    sahne = tmp_path / "sahne"
+    sahne.mkdir()
+    s = M.calistir(
+        "girdi", "antigravity", motor_model="gemini-pro", sure=30, cwd=tmp_path,
+        agy_yazma_dizini=sahne, kota={},
+    )
+    a = agy_args.read_text()
+    assert s.ok and "--model gemini-pro" in a and "--mode accept-edits" in a and str(sahne.resolve()) in a
+
+    # antigravity + araclar -> claude dususunde antigravity motor_model'i claude'a gecmemeli
+    claude_args = _claude(tmp_path, monkeypatch)
+    s = M.calistir(
+        "girdi", "antigravity", motor_model="gemini-pro", sure=30, araclar=["Read"], cwd=tmp_path, kota={},
+    )
+    assert s.ok and s.motor == "claude"
+    assert "gemini-pro" not in claude_args.read_text()
+

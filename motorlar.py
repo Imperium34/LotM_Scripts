@@ -111,12 +111,12 @@ CODEX_MODEL = os.environ.get("LOTM_CODEX_MODEL", "")  # bos: codex'in varsayilan
 # antigravity; cift sadakatte ikinci okuyucu (sadakat2) codex. Secilen CLI
 # yoksa claude'a duser.
 VARSAYILAN_MOTOR = {
-    "okuma": "codex",
+    "okuma": "antigravity",
     "okuma2": "codex",
     "donem": "codex",
-    "sadakat": "codex",
+    "sadakat": "antigravity",
     "sadakat2": "codex",
-    "zh": "codex",
+    "zh": "antigravity",
     "duzeltme": "codex",
     "triyaj": "claude",
     "birlestir": "claude",
@@ -174,35 +174,68 @@ def motor_sec(adim: str, secimler: dict | None = None) -> str:
     return m
 
 
-def codex_komutu(son_mesaj: Path) -> list:
+def codex_komutu(
+    son_mesaj: Path,
+    *,
+    model: str | None = None,
+    sandbox: str = "read-only",
+) -> list:
     komut = _komut_bol("LOTM_CODEX", "codex exec --ephemeral")
-    model, efor = model_ve_efor("codex")
+    varsayilan_model, efor = model_ve_efor("codex")
+    secilen_model = model or varsayilan_model
     komut += [
         "-",
         "--output-last-message",
         str(son_mesaj),
         "-s",
-        "read-only",
+        sandbox,
         "-c",
         f"model_reasoning_effort={efor}",
     ]
-    if model:
-        komut += ["-m", model]
+    if secilen_model:
+        komut += ["-m", secilen_model]
     return komut
 
 
 def agy_komutu(
-    girdi_dosyasi: Path, dosya_okur: bool = False, ayarlar: dict | None = None
+    girdi_dosyasi: Path,
+    dosya_okur: bool = False,
+    ayarlar: dict | None = None,
+    *,
+    model: str | None = None,
+    yazma_dizini: Path | None = None,
 ) -> list:
     komut = _komut_bol(*MOTOR_KOMUTU["antigravity"])
+    if yazma_dizini is not None:
+        if "--mode" in komut:
+            i = komut.index("--mode")
+            if i + 1 < len(komut):
+                komut[i + 1] = "accept-edits"
+        else:
+            komut += ["--mode", "accept-edits"]
     if ayarlar:  # 1 Ara: --settings yalniz bu oturum icin, kaydedilmez (izin kurallari)
         komut += ["--settings", json.dumps(ayarlar, ensure_ascii=False)]
-    model, efor = model_ve_efor("antigravity")
+    varsayilan_model, efor = model_ve_efor("antigravity")
+    secilen_model = model or varsayilan_model
     if efor:
         komut += ["--effort", efor]
-    if model:
-        komut += ["--model", model]
-    if dosya_okur:  # sablon: gorev baska yerel dosyalari okumayi gerektirir (30 Kas)
+    if secilen_model:
+        komut += ["--model", secilen_model]
+    if yazma_dizini is not None:
+        izinli = ((ayarlar or {}).get("permissions") or {}).get("allow") or []
+        komut_izinli = any(str(i).startswith("command(") for i in izinli)
+        komut_kurali = (
+            "yalnız görevin izin verdiği komutları çalıştır"
+            if komut_izinli
+            else "kabuk komutu çalıştırma"
+        )
+        istem = (
+            f"{girdi_dosyasi} dosyasını baştan sona eksiksiz oku (uzunsa parça parça) ve "
+            f"içindeki görevi yap. Dosya çıktılarının tamamını yalnızca {yazma_dizini.resolve()} "
+            f"klasörüne yaz; depo dosyalarını değiştirme. {komut_kurali}. "
+            "Bitince kısa bir özet döndür."
+        )
+    elif dosya_okur:  # sablon: gorev baska yerel dosyalari okumayi gerektirir (30 Kas)
         izinli = ((ayarlar or {}).get("permissions") or {}).get("allow") or []
         komut_izinli = any(str(i).startswith("command(") for i in izinli)
         komut_kurali = (
@@ -342,8 +375,15 @@ def calistir(
     oturum: str | None = None,
     agy_dosya_okur: bool = False,
     agy_ayarlar: dict | None = None,
+    *,
+    motor_model: str | None = None,
+    codex_sandbox: str = "read-only",
+    agy_yazma_dizini: Path | None = None,
 ) -> Sonuc:
     """Taze bir oturum. model, ek_argumanlar ve oturum yalniz claude icindir.
+
+    motor_model: yalniz istenen motora uygulanan tekil model gecersiz kilmasi;
+    motor baska motora duserse (ornegin antigravity+araclar -> claude) silinir.
 
     oturum: claude oturumuna verilecek UUID (--session-id); sonradan
     'claude --resume <oturum>' ile ayni cwd'den sohbet olarak surdurulur.
@@ -358,6 +398,7 @@ def calistir(
             flush=True,
         )
         motor = "claude"
+        motor_model = None
     kota = KOTA_DOLU if kota is None else kota
     if motor in kota:
         print(f"  ATLANDI {motor}: (kota dolu: {kota[motor]})", flush=True)
@@ -372,7 +413,7 @@ def calistir(
         if motor == "codex":
             son.unlink(missing_ok=True)
             p = subprocess.run(
-                codex_komutu(son),
+                codex_komutu(son, model=motor_model, sandbox=codex_sandbox),
                 input=metin,
                 capture_output=True,
                 text=True,
@@ -388,6 +429,8 @@ def calistir(
                         agy_girdi.resolve(),
                         dosya_okur=agy_dosya_okur,
                         ayarlar=agy_ayarlar,
+                        model=motor_model,
+                        yazma_dizini=agy_yazma_dizini,
                     ),
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
@@ -402,7 +445,7 @@ def calistir(
                     pass
         else:
             p = claude_calistir(
-                claude_komutu(model, araclar)
+                claude_komutu(motor_model or model, araclar)
                 + (["--session-id", oturum] if oturum else [])
                 + list(ek_argumanlar or []),
                 metin,
