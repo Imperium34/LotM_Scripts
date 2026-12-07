@@ -89,3 +89,24 @@ def test_arguman_deneme_ve_codex():
         assert False
     except SystemExit:
         pass
+
+
+def test_tarot_uyarisi_esik(tmp_path=None):
+    import tempfile
+    k = Path(tempfile.mkdtemp())
+    (k / "kaynak.md").write_text("愚者先生 正义小姐 倒吊人先生 " * 3, encoding="utf-8")
+    assert S.tarot_uyarisi(k, "antigravity", "gemini-4-neon-high", False) is False
+    assert S.tarot_uyarisi(k, "antigravity", "gemini-4-neon-high", True) is True
+    assert S.tarot_uyarisi(k, "antigravity", "gemini-4-carbon-high", False) is True
+    assert S.tarot_uyarisi(k, "claude", "opus[1m]", False) is True
+    (k / "kaynak.md").write_text("灰雾之上 正义", encoding="utf-8")
+    assert S.tarot_uyarisi(k, "antigravity", "gemini-4-neon-high", False) is True
+
+
+def test_varsayilan_motor_neon():
+    import shutil
+    a = S._arguman_cozumle(["120"])
+    if shutil.which("agy"):
+        assert a.motor == "antigravity" and a.model == S.SABLON_AGY_MODEL
+    else:
+        assert a.motor == "claude"  # agy yoksa motor_sec claude'a duser
