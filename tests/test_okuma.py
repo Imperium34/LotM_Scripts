@@ -2,13 +2,12 @@
 """okuma.py -- coklu bolum okuma gecisi, Yanki + kirpik sablon, ZH kontrol, tek inceleme.md."""
 
 import json
-
-import pytest
 import sys
 import threading
-import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+import pytest
+from conftest import inceleme_istegi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -373,23 +372,17 @@ def test_ucdan_uca_coklu_bolum_tek_inceleme_ve_sunucu(tmp_path, monkeypatch):
     # inceleme_sunucu ile coklu bolum incele + bir geri al + iki kabul + uygula
     kip = I.Kip("okuma", dosya_yolu=inc_yol)
     oturum = I.Oturum(kip, ["1-2"], yol=inc_yol)
-    sunucu = ThreadingHTTPServer(("127.0.0.1", 0), None)
     kapandi = threading.Event()
-    sunucu.RequestHandlerClass = I.uygulama(oturum, kapat=lambda: (sunucu.shutdown(), kapandi.set()))
-    threading.Thread(target=sunucu.serve_forever, daemon=True).start()
-    adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
+    isleyici = I.uygulama(oturum, kapat=kapandi.set)
 
     def post(yol, govde):
         nonlocal d
-        govde.update(dosya=d["dosya"], surum=d["surum"])
-        req = urllib.request.Request(
-            adres + yol, data=json.dumps(govde).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        d = json.loads(urllib.request.urlopen(req, timeout=30).read())
+        kod, d = inceleme_istegi(isleyici, yol, d, **govde)
+        assert kod == 200
         return d
 
-    d = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
+    kod, d = inceleme_istegi(isleyici, "/api/maddeler")
+    assert kod == 200
     kararlar_m = [m for m in d["maddeler"] if m.get("tur") != "uyg"]
     uyg_m = [m for m in d["maddeler"] if m.get("tur") == "uyg"]
     assert {m["bolum"] for m in kararlar_m} == {1, 2}

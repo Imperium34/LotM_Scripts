@@ -2,9 +2,10 @@
 """inceleme_sunucu.py -- .md'ye geri yazma: yalniz hedef maddenin kutulari ve ✓ satiri."""
 
 import sys
+import threading
 from pathlib import Path
 
-import pytest
+from conftest import inceleme_istegi as _istek
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -56,11 +57,6 @@ def _kok(tmp_path, nolar):
 
 
 def test_uygula_sonraki_bolume_gecer_kuyruk_bitince_kapanir(tmp_path, monkeypatch):
-    import json
-    import threading
-    import urllib.error
-    import urllib.request
-    from http.server import ThreadingHTTPServer
     kok, rapor = _kok(tmp_path, [7, 8])
     for ad, deger in {"LOTM_KOK": kok, "LOTM_SONRA_RAPOR": rapor, "LOTM_KARARLAR": tmp_path / "kararlar.md",
                       "LOTM_ISTATISTIK": tmp_path / "ist.tsv", "LOTM_KELIMELER": tmp_path / "words.md",
@@ -72,47 +68,31 @@ def test_uygula_sonraki_bolume_gecer_kuyruk_bitince_kapanir(tmp_path, monkeypatc
     kip = I.Kip("sonra")
     assert kip.hazirlar(6) == [7, 8]
     oturum = I.Oturum(kip, [7] + kip.hazirlar(7))
-    sunucu = ThreadingHTTPServer(("127.0.0.1", 0), None)
     kapandi = threading.Event()
-
-    def kapat():
-        sunucu.shutdown()
-        kapandi.set()
-    sunucu.RequestHandlerClass = I.uygulama(oturum, kapat=kapat)
-    threading.Thread(target=sunucu.serve_forever, daemon=True).start()
-    adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
-
-    def post(yol, gorunum, **govde):
-        govde.update(dosya=gorunum["dosya"], surum=gorunum["surum"])
-        r = urllib.request.Request(adres + yol, data=json.dumps(govde).encode(),
-                                   headers={"Content-Type": "application/json"})
-        return json.loads(urllib.request.urlopen(r, timeout=60).read())
-
-    d = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
+    isleyici = I.uygulama(oturum, kapat=kapandi.set)
+    kod, d = _istek(isleyici, "/api/maddeler")
+    assert kod == 200
     assert d["bolum"] == 7 and d["kuyruk"] == [8] and d["isaretsiz"] == 1 and d["uygulanabilir"]
     onceki = d
-    d = post("/api/uygula", d)
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200
     assert d.get("bolum") == 8 and "1 karar uygulandi" in d["sonuc"], d
     assert "gıcırdayarak" in (kok / "Imperium34.github.io/_chapters/0007.md").read_text(encoding="utf-8")
     assert kip.islenmis(7) and not kip.islenmis(8)
     assert list((tmp_path / "yedek").rglob("0007.md"))  # --kararlar oncesi yedek
     eski = kip.yol(8).read_bytes()
-    with pytest.raises(urllib.error.HTTPError) as e:
-        post("/api/madde", onceki, k=1, kabul=False, ret=True, hep=False)
-    assert e.value.code == 409
-    with pytest.raises(urllib.error.HTTPError) as e:
-        post("/api/uygula", onceki)
-    assert e.value.code == 409
+    assert _istek(isleyici, "/api/madde", onceki, k=1, kabul=False, ret=True, hep=False)[0] == 409
+    assert _istek(isleyici, "/api/uygula", onceki)[0] == 409
     assert kip.yol(8).read_bytes() == eski and not kip.islenmis(8)
 
     # Aynı bölümün diskteki düzeltmesi de eski sekmeden ezilemez.
     kip.yol(8).write_bytes(eski + b"\n")
-    with pytest.raises(urllib.error.HTTPError) as e:
-        post("/api/uygula", d)
-    assert e.value.code == 409
+    assert _istek(isleyici, "/api/uygula", d)[0] == 409
     assert not kip.islenmis(8)
-    d = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
-    d = post("/api/uygula", d)
+    kod, d = _istek(isleyici, "/api/maddeler")
+    assert kod == 200
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200
     assert d["bitti"] and len(d["uygulananlar"]) == 2
     assert kapandi.wait(5)
     assert kip.hazirlar(6) == []
@@ -190,12 +170,6 @@ def test_eski_incelemede_ayni_paragraf_ve_eski_metin_gerekir():
 
 
 def test_celiskili_post_ve_bitti_sonrasi_cift_uygula_reddedilir(tmp_path, monkeypatch):
-    import json
-    import threading
-    import urllib.error
-    import urllib.request
-    from http.server import ThreadingHTTPServer
-
     kok, rapor = _kok(tmp_path, [7])
     for ad, deger in {"LOTM_KOK": kok, "LOTM_SONRA_RAPOR": rapor, "LOTM_KARARLAR": tmp_path / "kararlar.md",
                       "LOTM_ISTATISTIK": tmp_path / "ist.tsv", "LOTM_KELIMELER": tmp_path / "words.md",
@@ -207,35 +181,19 @@ def test_celiskili_post_ve_bitti_sonrasi_cift_uygula_reddedilir(tmp_path, monkey
 
     kip = I.Kip("sonra")
     oturum = I.Oturum(kip, [7])
-    sunucu = ThreadingHTTPServer(("127.0.0.1", 0), None)
-    sunucu.RequestHandlerClass = I.uygulama(oturum)
-    threading.Thread(target=sunucu.serve_forever, daemon=True).start()
-    adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
-    try:
-        g = json.loads(urllib.request.urlopen(adres + "/api/maddeler", timeout=10).read())
-        surum = {alan: g[alan] for alan in ("dosya", "surum")}
-        # kabul+ret ayni anda 400 donmeli
-        req = urllib.request.Request(
-            adres + "/api/madde",
-            data=json.dumps(dict(surum, k=1, kabul=True, ret=True, hep=False)).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        try:
-            urllib.request.urlopen(req, timeout=10)
-            assert False, "400 bekleniyordu"
-        except urllib.error.HTTPError as e:
-            assert e.code == 400
+    isleyici = I.uygulama(oturum)
+    kod, g = _istek(isleyici, "/api/maddeler")
+    assert kod == 200
+    assert _istek(isleyici, "/api/madde", g, k=1, kabul=True, ret=True, hep=False)[0] == 400
+    kod, d1 = _istek(isleyici, "/api/uygula", g)
+    assert kod == 200 and d1["bitti"] and len(d1["uygulananlar"]) == 1
 
-        # Ilk uygula bitirir; ikinci uygula kip.uygula'yi yeniden cagirmaz
-        req_u = urllib.request.Request(adres + "/api/uygula", data=json.dumps(surum).encode(),
-                                       headers={"Content-Type": "application/json"})
-        d1 = json.loads(urllib.request.urlopen(req_u, timeout=30).read())
-        assert d1["bitti"] and len(d1["uygulananlar"]) == 1
-        monkeypatch.setattr(kip, "uygula", lambda no: (_ for _ in ()).throw(AssertionError("yeniden cagrilmamali")))
-        d2 = json.loads(urllib.request.urlopen(req_u, timeout=10).read())
-        assert d2["bitti"] and len(d2["uygulananlar"]) == 1
-    finally:
-        sunucu.shutdown()
+    def yeniden_uygula(_no):
+        raise AssertionError("Bitmiş oturumda karar yeniden uygulanmamalı")
+
+    monkeypatch.setattr(kip, "uygula", yeniden_uygula)
+    kod, d2 = _istek(isleyici, "/api/uygula", g)
+    assert kod == 200 and d2["bitti"] and len(d2["uygulananlar"]) == 1
 
 
 def test_islenmis_baska_bolumun_istatistigiyle_yanilmaz(tmp_path, monkeypatch):

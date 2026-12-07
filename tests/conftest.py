@@ -7,8 +7,12 @@ sys.path'e eklenir. Boylece Tools -> scripts yeniden adlandirmasi testleri
 bozmaz (zaten bozmamasi gerekiyordu; bu onu dogrular).
 """
 
+import json
 import sys
+from http.client import HTTPResponse
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -66,6 +70,23 @@ def _betikleri_bul():
 BETIKLER = _betikleri_bul()
 DEPO = BETIKLER.parent
 sys.path.insert(0, str(BETIKLER))
+
+
+def inceleme_istegi(isleyici, yol, gorunum=None, **govde):
+    """İnceleme sunucusunun HTTP istek ve yanıtlarını bellekte taşı."""
+    if gorunum is None:
+        ham = f"GET {yol} HTTP/1.0\r\n\r\n".encode()
+    else:
+        govde.update(dosya=gorunum["dosya"], surum=gorunum["surum"])
+        veri = json.dumps(govde).encode()
+        ham = (f"POST {yol} HTTP/1.0\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(veri)}\r\n\r\n").encode() + veri
+    girdi, cikti = BytesIO(ham), BytesIO()
+    isleyici(SimpleNamespace(makefile=lambda *a: girdi, sendall=cikti.write), ("127.0.0.1", 0), None)
+    cikti.seek(0)
+    with HTTPResponse(SimpleNamespace(makefile=lambda *a: cikti)) as yanit:
+        yanit.begin()
+        return yanit.status, json.load(yanit)
 
 
 # --------------------------------------------------------- Cince sayilar
