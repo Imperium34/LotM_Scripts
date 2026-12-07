@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{baslik}}</title>
+<link rel="stylesheet" href="kadraj.css">
+<link rel="stylesheet" href="tasarim.css">
+<style>
+  .film {
+    width: min(100vw, 56.25vh);
+    aspect-ratio: 9 / 16;
+    background: radial-gradient(ellipse at 50% 47%, #493028, #221913 58%, #100e0c 94%);
+  }
+  .film::before {
+    content: "";
+    position: absolute;
+    inset: 4.3% 5.3%;
+    border: 1px solid var(--ince-cizgi);
+    pointer-events: none;
+  }
+  .film header, .film footer, .metin {
+    position: absolute;
+    left: calc(var(--guvenli-sol) + 2%);
+    right: calc(var(--guvenli-sag) + 2%);
+    text-align: center;
+  }
+  .film header { top: calc(var(--guvenli-ust) + 1%); }
+  .film h1 {
+    margin: 2.6cqw 0 0;
+    font-size: 8.3cqw;
+    font-weight: 400;
+    line-height: .99;
+    text-wrap: balance;
+  }
+  .film footer {
+    bottom: calc(var(--guvenli-alt) + 1%);
+    padding-top: 1.5cqw;
+    border-top: 1px solid var(--ince-cizgi);
+    color: #e0ceb2;
+    font: 400 2.7cqw/1.35 var(--etiket);
+    letter-spacing: .04em;
+  }
+  .metin {
+    bottom: calc(var(--guvenli-alt) + 5.3%);
+    display: grid;
+    grid-template-areas: "soz";
+    align-items: center;
+    line-height: 1.12;
+    font-size: 4.8cqw;
+    min-height: 14cqw;
+    text-wrap: balance;
+  }
+  .metin p { grid-area: soz; margin: 0; }
+  .kitap {
+    position: absolute;
+    left: calc(var(--guvenli-sol) + 7%);
+    right: calc(var(--guvenli-sag) + 7%);
+    height: 21.2%;
+    top: 30.1%;
+    transform: rotate(-8deg);
+  }
+  .kapak {
+    position: absolute;
+    inset: 12% 9% 8% 9%;
+    border: 2px solid #ad775b;
+    border-radius: 3% 2% 2% 3%;
+    background: linear-gradient(100deg, #4a2724 0 6%, #724238 10%, #482420 13%, #341816 100%);
+    box-shadow: 0 4cqw 8cqw #120907bf, inset 0 0 0 1cqw #4d2826;
+  }
+  .forma {
+    position: absolute;
+    left: 13%;
+    top: 13%;
+    width: 76%;
+    height: 74%;
+    padding: 7% 7% 7% 11%;
+    transform-origin: 5% 50%;
+    border-radius: 1% 3% 2% 1%;
+    border-bottom: .45cqw double #8d644e;
+    box-shadow: .4cqw 1cqw 1.1cqw #3f1e1596;
+    background:
+      linear-gradient(90deg, #7b513bbd, #be986766 8%, #ffffff00 16%, #bc935248 100%),
+      linear-gradient(145deg, #f2deb5, #cbac88);
+  }
+  .forma::before {
+    content: "";
+    position: absolute;
+    inset: 12% 10% 12% 18%;
+    border-block: 1px solid #65443282;
+    background: repeating-linear-gradient(0deg, transparent 0 6%, #65443238 6.2% 6.6%);
+  }
+  .bant {
+    position: absolute;
+    top: 9%;
+    left: 14%;
+    width: 3.4%;
+    height: 84%;
+    border-inline: 1px solid #e4b776;
+    border-radius: 30%;
+    transform-origin: center top;
+    background: repeating-linear-gradient(0deg, #9b5328 0 3px, #cd9654 4px 6px);
+    box-shadow: .35cqw .5cqw .55cqw #3c1917b3;
+  }
+  .dugum {
+    position: absolute;
+    width: 170%;
+    aspect-ratio: 1;
+    left: -35%;
+    border: 2px solid #e7b676;
+    border-radius: 50%;
+    background: #8d4826;
+  }
+  .dugum:nth-child(1) { top: 17%; }
+  .dugum:nth-child(2) { top: 48%; }
+  .dugum:nth-child(3) { bottom: 17%; }
+  .kontrol {
+    position: absolute;
+    bottom: 5.4%;
+    left: 12%;
+    width: 76%;
+    display: flex;
+    gap: 1em;
+    accent-color: var(--altin);
+  }
+  .kontrol[hidden] { display: none; }
+  .kontrol input { width: 100%; }
+</style>
+<main class="film" data-sure="12">
+  <header data-okunur>
+    <p class="dizi">{{dizi}}</p>
+    <h1>{{baslik}}</h1>
+  </header>
+  <div class="kitap" data-onemli aria-label="Dikiş bandı ve kitap formaları">
+    <div class="kapak"></div>
+    <div class="forma" data-onemli></div>
+    <div class="forma" data-onemli></div>
+    <div class="forma" data-onemli></div>
+    <div class="forma" data-onemli></div>
+    <div class="forma" data-onemli></div>
+    <div class="bant" data-onemli><span class="dugum"></span><span class="dugum"></span><span class="dugum"></span></div>
+  </div>
+  <div class="metin">
+    <p id="giris" data-okunur>{{giris}}</p>
+    <p id="sonuc" data-okunur>{{sonuc}}</p>
+  </div>
+  <footer data-okunur>{{atif}}</footer>
+  <div class="kontrol" data-dekor hidden>
+    <button type="button">Oynat</button>
+    <input type="range" min="0" max="12" step=".01" value="0" aria-label="Sahnenin zamanı">
+  </div>
+</main>
+<script>
+  const kitap = document.querySelector(".kitap");
+  const formalar = [...document.querySelectorAll(".forma")];
+  const bant = document.querySelector(".bant");
+  const giris = document.getElementById("giris");
+  const sonuc = document.getElementById("sonuc");
+  const sure = Number(document.querySelector("main").dataset.sure);
+
+  function gecis(t, bas, bit) {
+    const p = Math.max(0, Math.min(1, (t - bas) / (bit - bas)));
+    return p * p * (3 - 2 * p);
+  }
+
+  window.kareyeGit = (t) => {
+    const cekis = gecis(t, 2.9, 6.4);
+    const kayis = gecis(t, 5.6, 9.3);
+    const kararma = gecis(t, 4.8, 5.5);
+    const belirme = gecis(t, 6.1, 6.95);
+    kitap.style.transform = "rotate(" + (-8 + kayis * 4) + "deg)";
+    bant.style.transform = "translate(" + (cekis * -170) + "%," +
+      (cekis * -49) + "%) rotate(" + (cekis * -21) + "deg)";
+    bant.style.opacity = 1 - gecis(t, 6, 7.5);
+
+    formalar.forEach((forma, i) => {
+      const acilma = gecis(t, 4.9 + i * .23, 7.9 + i * .26);
+      const x = i * (1.5 + acilma * 4.8) - acilma * 13;
+      const y = i * -1.2 + acilma * (10 - i * 5);
+      const donus = acilma * (-18 + i * 8);
+      forma.style.transform = "translate(" + x + "%," + y + "%) rotate(" + donus + "deg)";
+    });
+    giris.style.opacity = 1 - kararma;
+    sonuc.style.opacity = belirme;
+  };
+
+  const t = new URLSearchParams(location.search).get("t");
+  window.kareyeGit(Number(t) || 0);
+  if (t === null) {
+    const kontrol = document.querySelector(".kontrol");
+    const dugme = kontrol.querySelector("button");
+    const kaydirac = kontrol.querySelector("input");
+    let animasyon;
+    const durdur = () => {
+      cancelAnimationFrame(animasyon);
+      animasyon = undefined;
+      dugme.textContent = "Oynat";
+    };
+    dugme.onclick = () => {
+      if (animasyon !== undefined) return durdur();
+      const konum = Number(kaydirac.value);
+      const bas = performance.now() - 1000 * (konum >= sure ? 0 : konum);
+      dugme.textContent = "Duraklat";
+      const ilerle = (an) => {
+        const konum = Math.min(sure, (an - bas) / 1000);
+        kaydirac.value = konum;
+        window.kareyeGit(konum);
+        if (konum < sure) animasyon = requestAnimationFrame(ilerle);
+        else durdur();
+      };
+      animasyon = requestAnimationFrame(ilerle);
+    };
+    kaydirac.oninput = () => {
+      durdur();
+      window.kareyeGit(Number(kaydirac.value));
+    };
+    kontrol.hidden = false;
+  }
+</script>
+</html>

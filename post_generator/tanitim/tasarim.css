@@ -1,0 +1,89 @@
+:root {
+  color-scheme: dark;
+  --kagit: #f4f1ea;
+  --altin: #e5c158;
+  --golge: #15110f;
+  --ince-cizgi: #e5c15866;
+  --yazi: "Liberation Serif", Georgia, serif;
+  --etiket: "Liberation Sans", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  background: var(--golge);
+  color: var(--kagit);
+  font-family: var(--yazi);
+}
+
+main {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  overflow: hidden;
+  background: var(--golge);
+}
+
+.karusel {
+  width: min(100vw, 100vh);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  --pay: min(1.2vw, 1.2vh);
+  padding: calc(var(--guvenli-ust) + var(--pay)) calc(var(--guvenli-sag) + var(--pay))
+           calc(var(--guvenli-alt) + var(--pay)) calc(var(--guvenli-sol) + var(--pay));
+  background-image:
+    linear-gradient(180deg, #15110f28 5%, #15110f10 30%, #15110fa8 53%, #15110f 92%),
+    url("arka-plan.png");
+  background-color: #211a17;
+  background-blend-mode: normal, screen;
+  background-size: cover, var(--arka-boyut, cover);
+  background-position: center, var(--arka-konum, 50% 50%);
+}
+
+.dizi {
+  margin: 0;
+  font: 600 2.55cqw/1.3 var(--etiket);
+  letter-spacing: .15em;
+  color: var(--altin);
+}
+.dizi:empty { display: none; }
+.karusel .dizi { font-size: 3.7cqw; }
+
+.karusel h1 {
+  margin: .9cqw 0 0;
+  font-size: 8.2cqw;
+  font-weight: 400;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.karusel blockquote {
+  align-self: end;
+  max-height: 100%;
+  overflow: auto;
+  margin: 0 0 2.8cqw;
+  padding-left: 2.8cqw;
+  border-left: 2px solid var(--ince-cizgi);
+  font-size: var(--alinti-boyut, 36px);
+  line-height: 1.24;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.karusel footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  padding-top: 2.2cqw;
+  border-top: 1px solid var(--ince-cizgi);
+  font: 400 3.4cqw/1.25 var(--etiket);
+  color: #ded0bc;
+}
+
+.sayfa-no { color: var(--altin); font-variant-numeric: tabular-nums; }

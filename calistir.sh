@@ -876,6 +876,16 @@ Bölüm ve çeviri
   ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
   ./calistir.sh kullanim                 Model abonelik kotaları
 
+Tanıtım
+  ./calistir.sh tanitim fikir [--bolum A-B] [--terim TERİM] [--konu KONU] [--dizi DİZİ]
+      [--sayi N] [--arastirma-eforu EFOR] [--yapim-eforu EFOR] [--yeniden-oku PARTİ|DOSYA]
+      [--motor MOTOR] [--model M]
+  ./calistir.sh tanitim incele [KİMLİK]
+  ./calistir.sh tanitim onayla KİMLİK [KİMLİK ...] --son-yayim N
+  ./calistir.sh tanitim uret KİMLİK [KİMLİK ...] [--kadraj ortak|instagram|tiktok]
+      [--tarayici auto|chromium|firefox] [--sahne [KİMLİK=]YOL]
+  ./calistir.sh tanitim ciktilar [KİMLİK ...] | tanitim arsiv
+
 --kuru rapor üretir ve kaynak dosyalarına yazmayı atlar.
 --kati denetim adımı çalışamadığında çıkış 1 verir. --otomatik kipi zaten katıdır.
 Bir komutun seçenekleri için: ./calistir.sh komut --help
@@ -897,7 +907,7 @@ case "$komut" in
   durum) exec python3 -B "$TOOLS/durum.py" "$@" ;;
   telefon) exec python3 -B "$TOOLS/telefon_okur.py" "$@" ;;
   kullanim) exec python3 -B "$TOOLS/kullanim.py" "$@" ;;
-  once | sablon | duzelt | cevir | sonra | okuma | kiyas) exec python3 "$TOOLS/$komut.py" "$@" ;;
+  once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) exec python3 "$TOOLS/$komut.py" "$@" ;;
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
   sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
 esac

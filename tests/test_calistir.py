@@ -10,11 +10,14 @@ varsayilan yazma yerleri de olabilir; kopyada hepsi tmp_path icinde kalir.
 """
 
 import fcntl
+import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
+import sys
 
 import pytest
 from conftest import BETIKLER, en_korpus, zh_korpus
@@ -74,6 +77,102 @@ def _calistir(betikler, kok, *arg, ortam=None, **kw):
                        capture_output=True, text=True, env=env, timeout=120, **kw)
     s.cikti = ANSI.sub("", s.stdout)  # sira: stdout; stderr ayri (s.stderr)
     return s
+
+
+def test_tanitim_fikir_onay_ve_toplu_yapim(betikler, tmp_path):
+    kok = tmp_path / "depo"
+    for prompt_adi in ("lotm_tanitim_fikir.md", "lotm_tanitim_yapim.md"):
+        istem = kok / "Tools/Prompts" / prompt_adi
+        istem.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(BETIKLER.parent / "Tools/Prompts" / prompt_adi, istem)
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    pasaj = "Fayton durdu.\n\nYol hâlâ uzundu."
+    for no in (1, 2):
+        (bolumler / f"{no:04}.md").write_text(
+            f"---\ndate: 2000-01-01 20:00:00 +0300\n---\n\n{pasaj}\n", encoding="utf-8",
+        )
+    alinti = {
+        "kimlik": "fayton", "baslik": "Fayton", "fikir": "Tek cümlelik durak.", "ilgi": "Kuru mizah.",
+        "dizi": "Romandan Manzaralar", "bicim": "karusel", "spoiler": 1,
+        "arastirma_eforu": "dusuk", "yapim_eforu": "dusuk", "arka_plan": "backgrounds_slide1/1.png",
+        "kaynaklar": [{"bolum": 1, "alinti": pasaj}],
+    }
+    video = {k: v for k, v in alinti.items() if k != "arka_plan"}
+    siraze = dict(video, kimlik="siraze", bicim="video", sablon="siraze",
+                  ekran={"giris": "Giriş", "sonuc": "Sonuç", "atif": "Bölüm 1"})
+    ozel = dict(video, kimlik="yol", bicim="video", yapim_eforu="orta", spoiler=2,
+                kaynaklar=[{"bolum": 2, "alinti": "Fayton durdu."}])
+    (kok / "fikir.json").write_text(json.dumps([alinti, siraze, ozel], ensure_ascii=False), encoding="utf-8")
+    motor = kok / "motor.py"
+    motor.write_text(f'''import json, sys
+from pathlib import Path
+
+istem = sys.stdin.read()
+arg = sys.argv[1:]
+gunluk_yolu = Path({str(tmp_path / "cagrilar.jsonl")!r})
+with gunluk_yolu.open("a", encoding="utf-8") as gunluk:
+    gunluk.write(json.dumps({{"arg": arg, "cwd": str(Path.cwd()), "istem": istem}}) + "\\n")
+if "--output-last-message" in arg:
+    # Ajan sahne dosyalarını doğrudan izole çalışma klasörüne yazar
+    Path("dizgi.css").write_text("main {{ background: #15110f; }}\\n", encoding="utf-8")
+    Path("video.html").write_text(
+        '<link rel="stylesheet" href="kadraj.css"><link rel="stylesheet" href="dizgi.css">'
+        '<main data-sure="1"><p data-okunur>Fayton durdu.</p></main>',
+        encoding="utf-8",
+    )
+    Path("paylasim.json").write_text(json.dumps({{"video_betimleme": "Özel sahne betimlemesi."}}), encoding="utf-8")
+    cikti = Path(arg[arg.index("--output-last-message") + 1])
+    cikti.write_text("Sahne dosyaları yazıldı.", encoding="utf-8")
+else:
+    print(Path({str(kok / "fikir.json")!r}).read_text(encoding="utf-8"))
+''', encoding="utf-8")
+    rapor = tmp_path / "rapor"
+    komut = shlex.join([sys.executable, str(motor)])
+    ortam = {"LOTM_TANITIM_RAPOR": str(rapor), "LOTM_CLAUDE": komut, "LOTM_CODEX": komut,
+             "LOTM_KOTA_DOLU": ""}
+
+    def tanitim(*args, kod=0):
+        s = _calistir(betikler, kok, "tanitim", *args, ortam=ortam)
+        assert s.returncode == kod, (s.cikti, s.stderr)
+        return s
+
+    def cagrilar():
+        return [json.loads(x) for x in (tmp_path / "cagrilar.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    tanitim("fikir", "--bolum", "1-2", "--terim", "Fayton", "--konu", "Kuru mizah", "--dizi",
+            "Romandan Manzaralar", "--sayi", "3", "--arastirma-eforu", "dusuk", "--yapim-eforu", "dusuk,orta",
+            "--ad", "deneme", "--motor", "claude", "--model", "fikir-modeli")
+    assert "fikir-modeli" in cagrilar()[0]["arg"]
+    assert "Read,Glob,Grep" in cagrilar()[0]["arg"]
+    assert '"Kuru mizah"' in cagrilar()[0]["istem"] and '"Fayton"' in cagrilar()[0]["istem"]
+    assert "fayton · bekliyor" in tanitim("incele", "--parti", "deneme").cikti
+    assert "onay kaydı bulunamadı" in tanitim("uret", "fayton", "--yalniz-html", kod=1).stderr
+    assert "Teyit edilen sınır 1" in tanitim("onayla", "fayton", "yol", "--son-yayim", "1", kod=1).stderr
+    assert not (rapor / "tanitim").exists()
+    assert len(cagrilar()) == 1
+
+    tanitim("onayla", "fayton", "siraze", "yol", "--son-yayim", "2")
+    assert "İnceleme bekleyen fikir yok" in tanitim("incele").cikti
+    tanitim("uret", "fayton", "siraze", "yol", "--yalniz-html", "--motor", "codex", "--model", "yapim-modeli")
+    ilk, son = cagrilar()
+    assert "yapim-modeli" in son["arg"] and "workspace-write" in son["arg"] and '"kimlik": "yol"' in son["istem"]
+    assert son["cwd"].endswith("/sahne")
+    assert pasaj in (rapor / "tanitim/fayton/v1/slayt-01.html").read_text(encoding="utf-8")
+    assert (rapor / "tanitim/fayton/v1/kapanis.html").is_file()
+    assert "Esrarın Hükümdarı" in (rapor / "tanitim/fayton/v1/paylasim.md").read_text(encoding="utf-8")
+    assert (rapor / "tanitim/yol/v1/dizgi.css").is_file()
+    assert "Özel sahne betimlemesi." in (rapor / "tanitim/yol/v1/paylasim.md").read_text(encoding="utf-8")
+    assert "Bölüm 1" in (rapor / "tanitim/siraze/v1/video.html").read_text(encoding="utf-8")
+    siraze_paket = rapor / "tanitim/siraze/v1"
+    assert 'data-sure="4"' in (siraze_paket / "kapanis.html").read_text(encoding="utf-8")
+    assert "x 120–840 · y 280–1220" in (siraze_paket / "onizleme.html").read_text(encoding="utf-8")
+    assert "kilavuz" not in (siraze_paket / "video.html").read_text(encoding="utf-8")
+    assert "video.html" in tanitim("ciktilar", "yol").cikti
+    assert "paylasim.md" in tanitim("ciktilar", "yol").cikti
+    assert "yol · kabul" in tanitim("arsiv").cikti
+    tanitim("uret", "yol", "--yalniz-html", kod=1)
+    assert cagrilar() == [ilk, son]
 
 
 def _tablo(cikti):

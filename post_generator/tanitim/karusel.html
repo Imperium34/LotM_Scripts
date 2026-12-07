@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{baslik}}</title>
+<link rel="stylesheet" href="kadraj.css">
+<link rel="stylesheet" href="tasarim.css">
+<main class="karusel" data-slayt="{{sira}}" style="--arka-konum: {{arka_konum}}; --arka-boyut: {{arka_boyut}}; --alinti-boyut: {{alinti_boyut}}px;">
+  <header data-okunur>
+    <p class="dizi">{{dizi}}</p>
+    <h1>{{baslik}}</h1>
+  </header>
+  <blockquote data-okunur data-otomatik-alinti data-min-boyut="{{min_boyut}}" data-max-boyut="{{max_boyut}}"><!-- alıntı --></blockquote>
+  <footer data-okunur>
+    <span>Bölüm {{bolum}} · Esrarın Hükümdarı</span>
+    <span class="sayfa-no" aria-label="{{toplam}} slayttan {{sira}}. slayt">{{sira}} / {{toplam}}</span>
+  </footer>
+</main>
+</html>

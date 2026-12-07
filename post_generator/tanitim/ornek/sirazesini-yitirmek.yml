@@ -1,0 +1,17 @@
+kimlik: sirazesini-yitirmek
+bicim: video
+sablon: siraze
+dizi: Çevirmenin Defteri
+baslik: Şirazesini Yitirmek
+spoiler: 14
+fikir: Bir kitabın formalarını tutan dikiş bandı çekilir. Kâğıt yerinde kalır, formalar arasındaki bağ çözülür. Hareket, sözlükteki çevirmen benzetmesini görünür kılar.
+ekran:
+  giris: Şiraze, kitabın formalarını bir arada tutar.
+  sonuc: Sayfalar durur. Bağ çözülür.
+  atif: Çevirmen notundan bir benzetme
+kaynaklar:
+  - cince: 失控
+    terim: Şirazesini Yitirmek (Şirazeden Çıkmak)
+    alan: cevirmen_notu
+  - bolum: 14
+    alinti: _Dörtte biri... Şirazesini yitiren Aşkınlar..._

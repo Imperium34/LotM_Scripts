@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tanıtım önizlemesi</title>
+<link rel="stylesheet" href="kadraj.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #16130f; color: #f4ecdf; text-align: center; font: 16px system-ui, sans-serif; color-scheme: dark; }
+  header { padding: 18px 12px 14px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .8em 1.4em; }
+  select, input { font: inherit; accent-color: #e5c158; }
+  header p { flex-basis: 100%; margin: 0; font-size: .86em; color: #e0cda7; }
+  .kadraj { position: relative; width: min(94vw, calc(({{oran}}) * (100vh - 120px)), {{w}}px); aspect-ratio: {{w}} / {{h}}; margin: 0 auto 18px; overflow: hidden; }
+  iframe { display: block; width: {{w}}px; height: {{h}}px; border: 0; transform-origin: top left; }
+  .kilavuz { position: absolute; pointer-events: none; border: 2px dashed #f1d083;
+    inset: var(--guvenli-ust) var(--guvenli-sag) var(--guvenli-alt) var(--guvenli-sol);
+    box-shadow: 0 0 0 150vmax #110f15ad; }
+  .eksen { position: absolute; pointer-events: none; top: 0; bottom: 0; left: 50%;
+    border-left: 1px dashed #e5c15866; }
+</style>
+<header>
+  <label>Kare <select id="kare">{{secenekler}}</select></label>
+  <label><input id="goster" type="checkbox" checked> Güvenli alan</label>
+  <p>{{profil}} · {{w}} × {{h}} px · {{alan}}</p>
+</header>
+<div class="kadraj">
+  <iframe title="Tanıtım kadrajı" src="{{ilk}}"></iframe>
+  <div class="kilavuz" aria-hidden="true"></div>
+  <div class="eksen" aria-hidden="true"></div>
+</div>
+<script>
+  const kadraj = document.querySelector('.kadraj');
+  const iframe = document.querySelector('iframe');
+  const kilavuz = document.querySelector('.kilavuz');
+  const eksen = document.querySelector('.eksen');
+  const kare = document.querySelector('#kare');
+  kare.onchange = () => { iframe.src = kare.value; };
+  const sorgu = new URLSearchParams(location.search);
+  const sira = Number(sorgu.get('kare')) - 1;
+  if (Number.isInteger(sira) && sira >= 0 && sira < kare.length) kare.selectedIndex = sira;
+  const hedef = new URL(kare.value, location.href);
+  if (sorgu.has('t')) hedef.searchParams.set('t', sorgu.get('t'));
+  if (hedef.href !== iframe.src) iframe.src = hedef.href;
+  const goster = document.querySelector('#goster');
+  goster.onchange = () => { kilavuz.hidden = !goster.checked; eksen.hidden = !goster.checked; };
+  const olcekle = () => { iframe.style.transform = 'scale(' + (kadraj.clientWidth / {{w}}) + ')'; };
+  new ResizeObserver(olcekle).observe(kadraj);
+  olcekle();
+</script>
+</html>
