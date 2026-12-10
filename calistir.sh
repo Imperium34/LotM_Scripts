@@ -889,7 +889,7 @@ Bölüm ve çeviri
   ./calistir.sh cevir N [--sonra] [--hazirla|--kuru] [--model M]
   ./calistir.sh sonra N|A-B|N,M [--otomatik [adım...]]
   ./calistir.sh okuma N|A-B|N,M [--otomatik] [--kararlar]
-  ./calistir.sh incele N|--okuma A-B|--dosya YOL
+  ./calistir.sh incele N|--okuma A-B|--dosya YOL [--tailscale]   --tailscale: telefondan aç
   ./calistir.sh sayi N|A-B|N,M
   ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]
   ./calistir.sh yanki denetle [--bolum N] | ozet | goster N | tam   Yankı Defteri denetimi ve dönüşümü

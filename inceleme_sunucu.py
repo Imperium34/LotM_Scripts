@@ -30,13 +30,22 @@ Kuyruk: tek numara verilince o bolum + ondan sonraki, incelemesi hazir
 inceleme ondan yeni) bolumler. Aralik/liste verilince yalniz onlar; islenmis
 olanlar atlanir. --tek: kuyruk yok, yalniz o bolum.
 
-Yalniz 127.0.0.1'e baglanir; harici bagimlilik yok (http.server).
+Varsayilan olarak yalniz 127.0.0.1'e baglanir; harici bagimlilik yok (http.server).
+
+Telefon (8 Ara): --tailscale (ya da LOTM_INCELE_TAILSCALE=1) bilgisayarin
+Tailscale IPv4 adresine, --adres IP yerel ag adresine baglanir; port
+varsayilani 8766. Bu kipte her istek Host basligi ve erisim anahtari ister:
+anahtar Reports/.incele_jeton'da kalicidir (--yeni-jeton yeniler), ilk
+acilista ?k=ANAHTAR cerez olarak 30 gun saklanir, sonra duz adres yeter.
+Tarayici acilmaz; LOTM_NTFY_TOPIC ayarliysa sayfa hazir bildirimi gider.
+Sayfanin altinda dokunmatik ekranlar icin gezinme/onay/geri al dugmeleri var.
 
 Kullanim:
     ./calistir.sh incele 9                       9 ve sonraki hazir bolumler
     ./calistir.sh incele 20-25                   yalniz 20-25 (islenmisler atlanir)
     ./calistir.sh incele 9 --tek                 yalniz 9
     ./calistir.sh incele --dosya Reports/ses_ayari/Ch_72/inceleme.md --bolum 72
+    ./calistir.sh incele 121 --tailscale         telefondan (Tailscale), port 8766
 """
 
 from __future__ import annotations
@@ -44,16 +53,21 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import hmac
+import ipaddress
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import CookieError, SimpleCookie
 from itertools import combinations
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 BETIKLER = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETIKLER))
@@ -381,8 +395,28 @@ def grup_yaz(metin: str, k: int, kabul: bool, ret: bool, hep: bool, yeni: str | 
     return metin
 
 
-def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
-    """oturum: Oturum ya da (eski cagri) inceleme dosyasinin yolu."""
+TELEFON_PORT = 8766
+CEREZ = "lotm_incele"
+
+
+def jeton_al(yeni: bool = False) -> str:
+    """Telefon kipinin kalici erisim anahtari (Reports/.incele_jeton, 0600)."""
+    yol = Path(os.environ.get("LOTM_INCELE_JETON") or BETIKLER / "Reports" / ".incele_jeton")
+    if not yeni and yol.exists():
+        jeton = yol.read_text(encoding="utf-8").strip()
+        if len(jeton) >= 20:
+            return jeton
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    jeton = secrets.token_urlsafe(24)
+    fd = os.open(yol, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(jeton + "\n")
+    return jeton
+
+
+def uygulama(oturum, baglam: Baglam | None = None, kapat=None, uzak: dict | None = None):
+    """oturum: Oturum ya da (eski cagri) inceleme dosyasinin yolu.
+    uzak: telefon kipi {"netloc", "kok", "jeton"}; None ise eskisi gibi yalniz yerel."""
     if not isinstance(oturum, Oturum):
         yol = oturum
         oturum = Oturum.__new__(Oturum)
@@ -429,10 +463,41 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
                     "uygulanabilir": oturum.kip is not None and oturum.no is not None,
                     "uygulananlar": list(oturum.uygulananlar)}
 
+        def erisim(self) -> bool:
+            """Telefon kipinde Host ve erisim anahtari. False: yanit gonderildi, dur."""
+            if uzak is None:
+                return True
+            if self.headers.get_all("Host") != [uzak["netloc"]]:
+                self.gonder(421, b"yanlis adres", "text/plain; charset=utf-8")
+                return False
+            try:
+                cerez = SimpleCookie(self.headers.get("Cookie", "")).get(CEREZ)
+            except CookieError:
+                cerez = None
+            if cerez is not None and hmac.compare_digest(cerez.value.encode(), uzak["jeton"].encode()):
+                return True
+            parca = urlsplit(self.path)
+            k = parse_qs(parca.query).get("k", [""])[0]
+            if self.command == "GET" and parca.path == "/" and k and hmac.compare_digest(
+                    k.encode(), uzak["jeton"].encode()):
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", f"{CEREZ}={uzak['jeton']}; HttpOnly; SameSite=Strict; "
+                                               f"Path=/; Max-Age=2592000")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            self.gonder(403, "Erişim anahtarı gerekli: terminalde yazan ?k=… bağlantısını bir kez aç.".encode(),
+                        "text/plain; charset=utf-8")
+            return False
+
         def do_GET(self):
-            if self.path == "/":
+            if not self.erisim():
+                return
+            yol = urlsplit(self.path).path
+            if yol == "/":
                 self.gonder(200, SAYFA.encode("utf-8"), "text/html; charset=utf-8")
-            elif self.path == "/api/maddeler":
+            elif yol == "/api/maddeler":
                 with KILIT:
                     veri = self.durum()
                 self.json_gonder(veri)
@@ -441,8 +506,13 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None):
 
         def do_POST(self):
             # Yalniz ayni kokenden: baska bir sitenin sayfasi bu porta yazamasin.
+            if not self.erisim():
+                return
             koken = self.headers.get("Origin", "")
-            if koken and not re.match(r"^http://(127\.0\.0\.1|localhost):\d+$", koken):
+            if uzak is not None:
+                if koken != uzak["kok"]:
+                    return self.json_gonder({"hata": "koken reddedildi"}, 403)
+            elif koken and not re.match(r"^http://(127\.0\.0\.1|localhost):\d+$", koken):
                 return self.json_gonder({"hata": "koken reddedildi"}, 403)
             uzunluk = int(self.headers.get("Content-Length") or 0)
             try:
@@ -558,6 +628,12 @@ textarea{width:100%;min-height:90px;font:inherit;background:var(--bg);color:var(
 .satir-onerisi{margin-top:8px;padding-top:8px;border-top:1px solid var(--cizgi)}
 .satir-onerisi .ust{align-items:center}.satir-onerisi .ust button{padding:1px 8px}
 .satir-onerisi p{margin:4px 0;font-size:14px}
+.dokunmatik{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:8px;
+background:var(--bg);border-top:1px solid var(--cizgi);z-index:2}
+.dokunmatik button{flex:1;min-width:70px}
+@media (hover:hover) and (pointer:fine){.dokunmatik{display:none}}
+@media (pointer:coarse){button,select{min-height:44px}.kutular button{flex:1}main{padding:10px}.kart{padding:12px}
+.tuslar{display:none}.liste span{font-size:14px;padding:6px 8px}}
 </style></head><body>
 <header><strong id="baslik">İnceleme</strong><select id="suzgec"></select><select id="bolumSuzgec" hidden></select>
 <select id="durumSuzgec"><option value="">Tüm durumlar</option><option value="bekleyen">Ön işaretli: onay bekleyen</option><option value="on">Ön işaretli: hepsi</option><option value="bos">İşaretsiz</option></select>
@@ -568,6 +644,9 @@ textarea{width:100%;min-height:90px;font:inherit;background:var(--bg);color:var(
 <p class="tuslar">k kabul · r ret (ön işaretli maddede k/r kararı onaylar ve geçer; ters tuş kararı değiştirir) · Boşluk ön işareti onayla, sonraki · h hep · e ✓ satırını düzenle (Ctrl+Enter kaydet, Esc vazgeç) · → / ← sonraki / önceki ·
 n sıradaki işaretsiz · u geri al · g uygulanmış düzeltmeyi geri alınacak diye işaretle · A (Shift+a) kararları uygula ve sıradaki bölümü aç. Her tuş dosyaya hemen yazılır.</p>
 <p id="sonuc" class="ek"></p><p id="hata" class="uyari"></p></main>
+<nav class="dokunmatik" aria-label="Dokunmatik gezinme"><button data-g="geri">‹ Önceki</button>
+<button data-g="onay" title="Boşluk">Onayla</button><button data-g="bos" title="n">İşaretsiz</button>
+<button data-g="geriAl" title="u">Geri al</button><button data-g="ileri">Sonraki ›</button></nav>
 <script>
 let veri=null, sirali=[], sira=0, listeDisi=null, gecmis=[], duzenle=false, isleniyor=false, uyguluyor=false;
 const $=id=>document.getElementById(id);
@@ -684,7 +763,7 @@ function goster(){
  <div class="kural">${esc(m.kural)}</div>
  ${m.on?`<div class="onrozet ${m.onay?"tamam":""}">${esc(m.on.replace(/ · onaylandı$/,""))}${m.onay?" · onaylandı":" · Boşluk: onayla"}</div>`:""}
  <div class="satir sx"><span class="etiket">✗</span>${parcalar(m.fark_eski)}</div>
- ${duzenle?`<textarea id="duz">${esc(m.yeni)}</textarea>`:`<div class="satir sy"><span class="etiket">✓</span>${parcalar(m.fark_yeni)}</div>`}
+ ${duzenle?`<textarea id="duz">${esc(m.yeni)}</textarea><div class="kutular"><button data-d="kaydet">Kaydet (Ctrl+Enter)</button><button data-d="vazgec">Vazgeç (Esc)</button></div>`:`<div class="satir sy"><span class="etiket">✓</span>${parcalar(m.fark_yeni)}</div>`}
  <div class="neden">${esc(m.neden)}</div>${m.ekler.filter(e=>!e.startsWith("Ön:")||!m.on).map(e=>`<div class="ek">${esc(e)}</div>`).join("")}
  ${satirOnerileri(m)}
  <div class="kutular"><button class="kabul ${m.kabul?"acik":""}" data-a="k">kabul (k)</button>
@@ -753,7 +832,13 @@ function ilgiliAc(k){
 function sonrakiBos(){const g=gorunen(); listeDisi=null; for(let i=1;i<=g.length;i++){const j=(sira+i)%g.length; if(karar(g[j])&&!g[j].kabul&&!g[j].ret){sira=j;break}} goster()}
 function suzgecDegisti(){sira=0;listeDisi=null;duzenle=false;kur()}
 $("uygRozet").addEventListener("click",()=>{$("suzgec").value="0. Uygulananlar";suzgecDegisti()});
+async function geriAl(){const o=gecmis.pop(); if(o) await gonder(o.yol,o.govde)}
+async function duzenlemeBitir(kaydet){const m=secili();duzenle=false;if(kaydet) await isle(m,{yeni:$("duz").value}); else goster()}
 document.addEventListener("click",e=>{const a=e.target.dataset.a; if(a) eylem(a);
+ const d=e.target.dataset.d; if(d) duzenlemeBitir(d==="kaydet");
+ const gz=e.target.dataset.g;
+ if(gz==="geri") gezin(-1); else if(gz==="ileri") gezin(1); else if(gz==="onay") eylem(" ");
+ else if(gz==="bos") sonrakiBos(); else if(gz==="geriAl") geriAl();
  const k=e.target.dataset.ilgili; if(k!==undefined) ilgiliAc(+k);
  const i=e.target.dataset.i; if(i!==undefined){sira=+i;listeDisi=null;duzenle=false;goster()}});
 $("suzgec").addEventListener("change",suzgecDegisti);
@@ -762,7 +847,7 @@ $("durumSuzgec").addEventListener("change",suzgecDegisti);
 $("toplu").addEventListener("change",e=>gonder("/api/toplu",{isaret:e.target.checked}));
 document.addEventListener("keydown",async e=>{
  if(duzenle){ if(e.key==="Escape"){duzenle=false;goster()}
-  else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){const m=secili();duzenle=false;await isle(m,{yeni:$("duz").value})}
+  else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) await duzenlemeBitir(true);
   return}
  if(e.ctrlKey||e.metaKey||e.altKey) return;
  if(e.target.tagName==="SELECT") return;
@@ -772,7 +857,7 @@ document.addEventListener("keydown",async e=>{
  else if(t==="ArrowRight") gezin(1);
  else if(t==="ArrowLeft") gezin(-1);
  else if(t==="n") sonrakiBos();
- else if(t==="u"){const o=gecmis.pop(); if(o) await gonder(o.yol,o.govde)}
+ else if(t==="u") await geriAl();
  else if(t==="A"){e.preventDefault();uygula()}
 });
 al();
@@ -787,9 +872,28 @@ def main(argv=None) -> int:
     ap.add_argument("--dosya", type=Path, help="başka bir inceleme dosyası (ör. ses_ayari, okuma)")
     ap.add_argument("--bolum", type=int, help="--dosya ile: bağlam için bölüm numarası")
     ap.add_argument("--tek", action="store_true", help="kuyruk yok: yalnız bu bölüm")
-    ap.add_argument("--port", type=int, default=0, help="varsayılan: boş bir port")
+    ap.add_argument("--port", type=int, default=None,
+                    help=f"varsayılan: boş bir port (telefon kipinde {TELEFON_PORT})")
     ap.add_argument("--acma", action="store_true", help="tarayıcıyı açma")
+    adres_secimi = ap.add_mutually_exclusive_group()
+    adres_secimi.add_argument("--tailscale", action="store_true",
+                              help="telefondan: Tailscale IPv4 adresine bağlan (LOTM_INCELE_TAILSCALE=1)")
+    adres_secimi.add_argument("--adres", help="telefondan: yerel ağ ya da Tailscale IPv4 adresi")
+    ap.add_argument("--yeni-jeton", action="store_true", help="telefon erişim anahtarını yenile")
     a = ap.parse_args(argv)
+    if not a.adres and os.environ.get("LOTM_INCELE_TAILSCALE", "") not in ("", "0"):
+        a.tailscale = True
+    ip = "127.0.0.1"
+    if a.tailscale or a.adres:
+        import telefon_okur as T
+        try:
+            ip = T.tailscale_adresi() if a.tailscale else ipaddress.IPv4Address(a.adres)
+            if not any(ip in ag for ag in T.OZEL_AGLAR) or ip.is_loopback:
+                raise ValueError("--adres için bilgisayarın yerel ağ veya Tailscale IPv4 adresini gir.")
+        except ValueError as e:
+            ap.error(str(e) if str(e).startswith(("--", "tailscale", "Tailscale")) else
+                     "--adres için bilgisayarın yerel ağ veya Tailscale IPv4 adresini gir.")
+        ip = str(ip)
     if a.dosya and a.dosya.resolve().name == S.INCELEME_ONIZLEME:
         ap.error("önizleme dosyasında karar işlenemez")
     if a.okuma:
@@ -864,13 +968,33 @@ def main(argv=None) -> int:
         return 1
     if not isinstance(oturum, Oturum):
         print("bağlam kuruluyor (hizalama)...", flush=True)
-    sunucu = ThreadingHTTPServer(("127.0.0.1", a.port), None)
+    telefon = ip != "127.0.0.1"
+    port = a.port if a.port is not None else (TELEFON_PORT if telefon else 0)
+    try:
+        sunucu = ThreadingHTTPServer((ip, port), None)
+    except OSError as e:
+        if a.port is not None or not telefon:
+            raise
+        print(f"port {port} kullanımda ({e.strerror}); boş bir port seçiliyor", flush=True)
+        sunucu = ThreadingHTTPServer((ip, 0), None)
+    netloc = f"{ip}:{sunucu.server_address[1]}"
+    uzak = {"netloc": netloc, "kok": f"http://{netloc}", "jeton": jeton_al(a.yeni_jeton)} if telefon else None
     sunucu.RequestHandlerClass = uygulama(oturum, Baglam(no) if not isinstance(oturum, Oturum) else None,
-                                          kapat=sunucu.shutdown)
-    adres = f"http://127.0.0.1:{sunucu.server_address[1]}/"
+                                          kapat=sunucu.shutdown, uzak=uzak)
+    adres = f"http://{netloc}/"
     sira = f"\n  sırada: {', '.join(map(str, oturum.kuyruk))}" if isinstance(oturum, Oturum) and oturum.kuyruk else ""
     print(f"İnceleme sayfası: {adres}\n  dosya: {yol}{sira}\n  kapatmak için Ctrl+C", flush=True)
-    if not a.acma:
+    if telefon:
+        print(f"  telefonda ilk kez: {adres}?k={uzak['jeton']}\n"
+              f"  (anahtar 30 gün çerezde kalır; sonra düz adres yeter)", flush=True)
+        try:
+            import bildirim
+            ad = ", ".join(map(str, oturum.kuyruk)) if isinstance(oturum, Oturum) and oturum.kuyruk else Path(yol).name
+            bildirim.gonder(f"İnceleme hazır: {ad}", f"{adres}\nDokununca sayfa açılır.", 3, ("memo",),
+                            tiklama=adres)
+        except Exception:  # noqa: BLE001 -- bildirim incelemeyi bozmaz
+            pass
+    elif not a.acma:
         threading.Timer(0.5, lambda: webbrowser.open(adres)).start()
     try:
         sunucu.serve_forever()
