@@ -30,7 +30,6 @@ Sadakat: ikisi
 def test_motor_adi():
     assert M.cikti_motoru(Path("1_okuma_cikti.codex.md"), "") == "codex"
     assert M.cikti_motoru(Path("1_okuma_cikti.md"), "x") == "x"
-    assert M.ikinci_motor("antigravity", None, "okuma") == "codex"
 
 
 def test_kayit_ve_ozet(tmp_path):

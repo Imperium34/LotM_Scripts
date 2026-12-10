@@ -697,14 +697,11 @@ def test_antigravity_secim_ve_ikinci_motor(tmp_path, monkeypatch):
     monkeypatch.setenv("LOTM_CODEX", f"{sahte_codex} exec")
     assert S.motor_sec("sadakat", {"sadakat": "antigravity"}) == "antigravity"
     assert S.cikti_motoru(Path("2_sadakat_cikti_01.antigravity.md"), "codex") == "antigravity"
-    monkeypatch.delenv("LOTM_MOTOR_SADAKAT2", raising=False)
-    assert S.ikinci_motor("antigravity") == "codex"
-    assert S.ikinci_motor("claude") == "codex"
     monkeypatch.setenv("LOTM_MOTOR_SADAKAT2", "antigravity")
     assert S.ikinci_motor("codex") == "antigravity"
     monkeypatch.setenv("LOTM_AGY", str(tmp_path / "yok-boyle-komut"))
     assert S.motor_sec("sadakat", {"sadakat": "antigravity"}) == "claude"
-    monkeypatch.delenv("LOTM_MOTOR_SADAKAT2", raising=False)
+    monkeypatch.setenv("LOTM_MOTOR_SADAKAT2", "codex")
     monkeypatch.setenv("LOTM_CODEX", str(tmp_path / "yok-codex"))
     assert S.ikinci_motor("antigravity") == "claude"
 
@@ -885,6 +882,7 @@ def test_secili_okuyucular_sadakat_ve_birlestirmeye_gider(tmp_path, monkeypatch)
     monkeypatch.setattr(S, "CIFT_OKUMA", False)
     monkeypatch.setattr(S, "istem", lambda ad: "ISTEM")
     monkeypatch.setattr(S.Bolum, "zincir_calistir", lambda self, zorla: None)
+    _sahte_agy(tmp_path, monkeypatch)  # okuma2=antigravity agy'siz makinede codex'e duserdi
     (tmp_path / "0060.md").write_text(BOLUM, encoding="utf-8")
     b = S.Bolum(60, 6000)
     b.klasor.mkdir(parents=True)

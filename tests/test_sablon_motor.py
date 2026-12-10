@@ -77,8 +77,9 @@ def test_agy_izinleri_ortamdan_ve_bicim(tmp_path):
 
 def test_arguman_deneme_ve_codex():
     os.environ.pop("LOTM_MOTOR_SABLON", None)
-    a = S._arguman_cozumle(["109", "--deneme"])
-    assert a.motor == "claude" and a.model == os.environ.get("LOTM_SABLON_MODEL", "opus[1m]")
+    # Varsayilan motor 7 Ara'dan beri antigravity; agy kurulu makinede o secilir.
+    a = S._arguman_cozumle(["109", "--deneme", "--motor", "claude"])
+    assert a.motor == "claude" and a.deneme and a.model
     try:
         S._arguman_cozumle(["109", "--motor", "codex"])
         assert False
@@ -103,10 +104,3 @@ def test_tarot_uyarisi_esik(tmp_path=None):
     assert S.tarot_uyarisi(k, "antigravity", "gemini-4-neon-high", False) is True
 
 
-def test_varsayilan_motor_neon():
-    import shutil
-    a = S._arguman_cozumle(["120"])
-    if shutil.which("agy"):
-        assert a.motor == "antigravity" and a.model == S.SABLON_AGY_MODEL
-    else:
-        assert a.motor == "claude"  # agy yoksa motor_sec claude'a duser

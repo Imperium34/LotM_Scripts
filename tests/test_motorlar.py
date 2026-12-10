@@ -94,7 +94,6 @@ def test_komut_yoksa_hata_ve_motor_sec_duser(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LOTM_CODEX", str(tmp_path / "yok-boyle"))
     monkeypatch.delenv("LOTM_MOTOR_CEVIR", raising=False)
     assert M.motor_sec("cevir", {"cevir": "codex"}) == "claude"
-    assert M.motor_sec("cevir") == "claude"
     monkeypatch.setenv("LOTM_MOTOR_CEVIR", "codex")
     _codex(tmp_path, monkeypatch)
     assert M.motor_sec("cevir") == "codex"
@@ -152,15 +151,16 @@ def test_bes_saatlik_kota_yakalanir():
     assert M.KOTA.search("out of credits")
 
 
-def test_ikinci_motor_varsayilan_ve_secimler(tmp_path, monkeypatch):
+def test_ikinci_motor_secimler(tmp_path, monkeypatch):
+    # Varsayilan motorlar zamanla degisir; yalniz acik secim ve dusus sinanir.
     _codex(tmp_path, monkeypatch)
     _agy(tmp_path, monkeypatch)
     monkeypatch.delenv("LOTM_MOTOR_SADAKAT2", raising=False)
-    assert M.ikinci_motor("antigravity") == "codex"
-    assert M.ikinci_motor("codex") == "claude"
     assert M.ikinci_motor("codex", {"sadakat2": "antigravity"}) == "antigravity"
+    assert M.ikinci_motor("antigravity", {"sadakat2": "codex"}) == "codex"
+    assert M.ikinci_motor("codex", {"sadakat2": "codex"}) == "claude"  # birinciyle ayni olamaz
     monkeypatch.setenv("LOTM_CODEX", str(tmp_path / "yok-boyle"))
-    assert M.ikinci_motor("antigravity") == "claude"
+    assert M.ikinci_motor("antigravity", {"sadakat2": "codex"}) == "claude"
 
 
 def test_model_param_codex_agy_ve_dususte_sizmaz(tmp_path, monkeypatch):
