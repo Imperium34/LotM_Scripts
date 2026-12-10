@@ -91,6 +91,9 @@
 #                             (bkz. inceleme_sunucu.py)
 #      ./calistir.sh telefon [N] [--tailscale | --adres IP]
 #                             tarayıcıda bölüm oku ve paragraf düzenle
+#      ./calistir.sh okundu [N|A-B ...] [--geri]
+#                             elle okunan bölümleri işaretle; kaldığın yer ve
+#                             yayımı yaklaşan okunmamış bölümler (bkz. okundu.py)
 #      ./calistir.sh kiyas    gercek korpusta ~30 salt-okunur komutun ciktisini
 #                             tabanla bayt bayt karsilastirir: betikleri degistirmeden
 #                             ONCE --taban-yaz, sonra kiyas (bkz. kiyas.py)
@@ -882,6 +885,7 @@ Bölüm ve çeviri
   ./calistir.sh yanki denetle [--bolum N] | ozet | goster N | tam   Yankı Defteri denetimi ve dönüşümü
 
   ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
+  ./calistir.sh okundu [N|A-B ...] [--geri]             Elle okunan bölümleri işaretle, kaldığın yer
   ./calistir.sh kullanim                 Model abonelik kotaları
 
 Tanıtım
@@ -914,6 +918,7 @@ case "$komut" in
   -h | --help | help) kullanim; exit 0 ;;
   durum) exec python3 -B "$TOOLS/durum.py" "$@" ;;
   telefon) exec python3 -B "$TOOLS/telefon_okur.py" "$@" ;;
+  okundu) exec python3 "$TOOLS/okundu.py" "$@" ;;
   kullanim) exec python3 -B "$TOOLS/kullanim.py" "$@" ;;
   once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) exec python3 "$TOOLS/$komut.py" "$@" ;;
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;

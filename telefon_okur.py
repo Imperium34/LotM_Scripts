@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import lotm
+import okundu
 
 VARLIKLAR = Path(__file__).with_name("telefon_okur")
 SAYFALAR = {
@@ -24,6 +25,7 @@ SAYFALAR = {
 }
 PARAGRAF = re.compile(r"^(?![^\S\r\n]*\r?$)[^\r\n]+(?:\r?\n(?![^\S\r\n]*\r?$)[^\r\n]+)*", re.M)
 BOLUM_YOLU = re.compile(r"/api/bolum/([1-9][0-9]{0,3})")
+OKUNDU_YOLU = re.compile(r"/api/okundu/([1-9][0-9]{0,3})")
 TAILSCALE_AGI = ipaddress.IPv4Network("100.64.0.0/10")
 OZEL_AGLAR = tuple(ipaddress.IPv4Network(ag) for ag in (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -127,6 +129,13 @@ class Bolum:
         return sonuc
 
 
+def okuma_durumu(klasor, kayit_yolu):
+    kayit = okundu.oku(kayit_yolu)
+    mevcut = [b["no"] for b in bolumler(klasor)]
+    return {"okundu": sorted(no for no in kayit if no in set(mevcut)),
+            "yer": okundu.okuma_yeri(kayit, mevcut)}
+
+
 def kod_eslesiyor(kod, beklenen):
     return isinstance(kod, str) and kod.isascii() and secrets.compare_digest(kod, beklenen)
 
@@ -213,6 +222,18 @@ class OkurIstegi(BaseHTTPRequestHandler):
         if not yazma and yol == "/api/bolumler":
             self.yanit(bolumler(self.server.klasor))
             return
+        if not yazma and yol == "/api/okundu":
+            self.okuma_yaniti()
+            return
+        if yazma and (isaret := OKUNDU_YOLU.fullmatch(yol)):
+            no = int(isaret[1])
+            bolum_yolu(self.server.klasor, no)
+            deger = self.json_oku().get("okundu")
+            if type(deger) is not bool:
+                raise OkurHatasi(400, "Okundu bilgisi gerekli.")
+            okundu.isaretle([no], deger, yol=self.server.okundu)
+            self.okuma_yaniti()
+            return
         eslesme = BOLUM_YOLU.fullmatch(yol)
         if not eslesme:
             raise FileNotFoundError(yol)
@@ -224,9 +245,17 @@ class OkurIstegi(BaseHTTPRequestHandler):
         self.yanit(bolum.veri())
 
 
+    def okuma_yaniti(self):
+        try:
+            self.yanit(okuma_durumu(self.server.klasor, self.server.okundu))
+        except ValueError as hata:
+            raise OkurHatasi(500, str(hata)) from hata
+
+
 class OkurSunucusu(ThreadingHTTPServer):
-    def __init__(self, adres, klasor):
+    def __init__(self, adres, klasor, okundu_yolu=None):
         self.klasor = klasor.resolve()
+        self.okundu = okundu_yolu or okundu.YOL
         self.kod = "".join(secrets.choice(KOD_KARAKTERLERI) for _ in range(12))
         self.oturum = secrets.token_urlsafe(24)
         super().__init__(adres, OkurIstegi)

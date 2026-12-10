@@ -7,6 +7,7 @@ const durum = el("okur-durum");
 const secim = el("bolum-sec");
 const duzenle = el("duzenle");
 let bolum;
+let okuma = { okundu: [], yer: null };
 let duzenleme = false;
 let etkin;
 let konumKuyrugu = false;
@@ -254,6 +255,40 @@ function taslagiGetir() {
   }
 }
 
+function okumaGoster(liste) {
+  const okunan = new Set(okuma.okundu);
+  for (const secenek of secim.options) {
+    const bilgi = liste.find((b) => String(b.no) === secenek.value);
+    if (bilgi) secenek.textContent = bilgi.baslik + (okunan.has(bilgi.no) ? " ✓" : "");
+  }
+  const yer = el("kaldigim-yer");
+  yer.hidden = !okuma.yer || okuma.yer === bolum.no;
+  if (okuma.yer) {
+    yer.textContent = "🔖 " + okuma.yer;
+    yer.title = yer.ariaLabel = "Kaldığım yere git: Bölüm " + okuma.yer;
+  }
+  const dugme = el("okundu");
+  const bu = okunan.has(bolum.no);
+  dugme.hidden = false;
+  dugme.classList.toggle("okundu", bu);
+  dugme.textContent = bu ? "Okundu ✓ · geri al" : "Okundu olarak işaretle";
+}
+
+async function okumaIsaretle(liste) {
+  const dugme = el("okundu");
+  const deger = !okuma.okundu.includes(bolum.no);
+  dugme.disabled = true;
+  try {
+    okuma = await istek("/api/okundu/" + bolum.no, { okundu: deger });
+    durum.textContent = deger ? "Okundu olarak işaretlendi." : "Okundu işareti kaldırıldı.";
+    okumaGoster(liste);
+  } catch (hata) {
+    durum.textContent = hata.durum ? hata.message : "Bağlantı kesildi. Tekrar dene.";
+  } finally {
+    dugme.disabled = false;
+  }
+}
+
 function gecis(id, bilgi) {
   const bag = el(id);
   bag.hidden = !bilgi;
@@ -284,6 +319,14 @@ async function baslat() {
     gecis("onceki", liste[sira - 1]);
     gecis("sonraki", liste[sira + 1]);
     paragraflariGoster();
+    try {
+      okuma = await istek("/api/okundu");
+      okumaGoster(liste);
+      el("okundu").onclick = () => okumaIsaretle(liste);
+      el("kaldigim-yer").onclick = () => location.assign(bolumAdresi(okuma.yer));
+    } catch {
+      durum.textContent = "Okuma kaydı yüklenemedi.";
+    }
     yukleme.hidden = true;
     araclar.hidden = el("okur").hidden = false;
     yaziAyarla();

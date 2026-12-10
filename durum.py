@@ -11,6 +11,7 @@ from pathlib import Path
 import cevir
 import inceleme_sunucu
 import lotm
+import okundu
 import once
 import sablon_oneri
 import sonra
@@ -236,6 +237,9 @@ def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
         konum = 4  # Hazırlık, şablon, çeviri ve incelemeden sonra.
         satirlar.insert(konum, ("Bölüm denetimi", metin))
 
+    if b.dosya.is_file() and okundu.YOL.is_file():
+        satirlar.append(("Elle okuma", okundu.bolum_satiri(no)))
+
     print(f"# Bölüm {no}\n")
     for ad, metin in satirlar:
         print(f"{ad:14}  {metin}")
@@ -245,6 +249,13 @@ def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
         print(f"{'Sıradaki':14}  ./calistir.sh {komut}")
     if denetim_yenile:
         print(f"{'Denetim komutu':14}  ./calistir.sh bolum {no}")
+
+
+def okuma_ozeti() -> None:
+    """Elle okuma kaydı varsa kaldığın yeri ve yayımı yaklaşan okunmamışları göster."""
+    satirlar = okundu.ozet_satirlari()
+    if satirlar:
+        print("\n" + "\n".join(satirlar))
 
 
 def main(argv=None) -> int:
@@ -258,13 +269,15 @@ def main(argv=None) -> int:
         if no is not None:
             ap.error("--bekleyen ile bölüm numarası birlikte kullanılamaz")
         bekleyenleri_yaz()
+        okuma_ozeti()
         return 0
     if no is None:
         b = ilk_bekleyen()
         if b is None:
             print("İşlem bekleyen bölüm yok.")
-            return 0
-        durumu_yaz(b, denetim=False)
+        else:
+            durumu_yaz(b, denetim=False)
+        okuma_ozeti()
     else:
         if not 1 <= no <= lotm.SON_BOLUM:
             ap.error(f"bölüm numarası 1–{lotm.SON_BOLUM} arasında olmalı")

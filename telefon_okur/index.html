@@ -13,6 +13,7 @@
   <header class="araclar" id="araclar" hidden>
     <div class="araclar-ic">
       <select id="bolum-sec" aria-label="Bölüm seç"></select>
+      <button id="kaldigim-yer" type="button" hidden></button>
       <div class="yazi-ayari" role="group" aria-label="Yazı boyutu">
         <button id="yazi-kucult" type="button" aria-label="Yazıyı küçült">A−</button>
         <button id="yazi-buyut" type="button" aria-label="Yazıyı büyüt">A+</button>
@@ -44,6 +45,9 @@
         <button id="taslak-sil" type="button">Taslağı sil</button>
       </section>
       <article id="metin" aria-label="Bölüm metni"></article>
+      <div class="okundu-alani">
+        <button id="okundu" type="button" hidden></button>
+      </div>
       <nav class="bolum-gecis" aria-label="Bölüm geçişi">
         <a id="onceki">← Önceki bölüm</a>
         <a id="sonraki">Sonraki bölüm →</a>

@@ -152,3 +152,6 @@ textarea {
 .oturum h1 { margin-bottom: 1.1em; }
 .eser { color: var(--vurgu); font: 1.1rem var(--okuma-yazisi); }
 .oturum input, .oturum .ana { display: block; width: 100%; margin-top: 0.65rem; }
+#kaldigim-yer { flex: none; white-space: nowrap; }
+.okundu-alani { display: flex; justify-content: center; padding-top: 1.25rem; }
+#okundu.okundu { border-color: var(--vurgu); color: var(--vurgu); }
