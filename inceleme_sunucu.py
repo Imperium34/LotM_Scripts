@@ -377,7 +377,9 @@ def isaretsiz(metin: str) -> int:
     def bos(m):
         o = karar.get(m.get("grup"))
         return not (m["kabul"] or m["ret"]) and not (o and (o["kabul"] or o["ret"]))
-    return sum(1 for m in ms if bos(m) and not (toplu and m["katman"].startswith("4.")))
+    # Elenenler (ELE) bos kalabilir: --kararlar onlari 'ele' diye sayar, metne dokunmaz.
+    return sum(1 for m in ms if bos(m) and m["sinif"] != "ELE"
+               and not (toplu and m["katman"].startswith("4.")))
 
 
 def grup_yaz(metin: str, k: int, kabul: bool, ret: bool, hep: bool, yeni: str | None,
@@ -654,7 +656,7 @@ const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"
 const bekleyen=m=>karar(m)&&m.on&&!m.onay;
 function durumUyar(m){const d=$("durumSuzgec").value;
  return !d||(d==="bekleyen"&&bekleyen(m))||(d==="on"&&karar(m)&&m.on)||(d==="bos"&&karar(m)&&!m.kabul&&!m.ret)}
-function gorunen(){const f=$("suzgec").value, b=$("bolumSuzgec").value;return sirali.filter(m=>(!f||m.katman===f)&&(!b||String(m.bolum)===b)&&durumUyar(m))}
+function gorunen(){const f=$("suzgec").value, b=$("bolumSuzgec").value;return sirali.filter(m=>(f?m.katman===f:m.sinif!=="ELE")&&(!b||String(m.bolum)===b)&&durumUyar(m))}
 function secili(g=gorunen()){
  return listeDisi===null?g[sira]:sirali.find(m=>m.k===listeDisi);
 }

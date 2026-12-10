@@ -532,7 +532,7 @@ def birlestirme_dogrula(veri):
 
     for i, madde in enumerate(veri["duzeltmeler"], 1):
         if (not isinstance(madde, dict)
-                or madde.get("sinif") not in ("KESIN", "KARAR", "SABLON")
+                or madde.get("sinif") not in ("KESIN", "KARAR", "SABLON", "ELE")
                 or "eski" not in madde or "yeni" not in madde
                 or any(madde[k] is not None and not isinstance(madde[k], str) for k in ("eski", "yeni"))
                 or any(not isinstance(madde.get(k, ""), str) for k in ("kural", "neden"))
@@ -627,6 +627,58 @@ def kesin_duzeltme_kaniti(d: dict, asil: str, duzeltilmis: str, supheli=()) -> b
     return no not in supheli and paragraf.replace(eski, yeni, 1) in tr_bloklari(duzeltilmis)
 
 
+# 9 Ara: birlestirme taslagin dokusuna dokunan, anlami degistirmeyen oneriyi ELE
+# sinifiyla sormadan ayirir (Opus bolumleri, 126'da 22/45 ret). Metin degismez;
+# madde incelemenin sonunda "Elenenler"de durur, kabul edilirse uygulanir.
+# 9 Ara kuru deneme (122/124/125/126): 31 elemenin 16'si kullanicinin kabul ettigi
+# maddeydi -> varsayilan KAPALI. LOTM_ELE=1 deneme icin acar (istem eki + betik).
+ELE_ACIK = os.environ.get("LOTM_ELE", "0") not in ("", "0")
+ELE_ISTEM = "lotm_birlestirme_ele.md"  # LOTM_ELE=1 iken birlestirme istemine eklenir (deneme)
+
+
+def ele_engeli(d: dict) -> str | None:
+    """ELE maddesi yine de sorulsun mu? Sebep ya da None (istemdeki 'ELE olamaz', betikte)."""
+    if not ELE_ACIK:
+        return "LOTM_ELE=0"
+    if len(set(d.get("kaynak") or [])) > 1:
+        return "iki geçiş buldu"
+    for alan in ("sadakat_motor", "okuma_motor"):
+        m = d.get(alan)
+        if isinstance(m, list) and len(set(m)) > 1:
+            return "iki okuyucu buldu"
+    if set(d.get("kaynak") or []) <= {"duzeltme"}:
+        return "düzeltme geçişi"
+    if re.search(r"terim|sözlük|words\.md|defter", d.get("kural", ""), re.I):
+        return "terim/defter maddesi"
+    return None
+
+
+ELE_EMSAL_BOLUM = int(os.environ.get("LOTM_ELE_EMSAL_BOLUM") or 6)
+
+
+def ele_emsal_blogu(no: int, bolum_sayisi: int = ELE_EMSAL_BOLUM, kes: int = 70) -> str:
+    """ELE v2: cevirmenin son bolumlerdeki elle verdigi kabul/ret'leri emsal olarak.
+    Butun ret'ler; kabul'ler yalniz ret'i de olan ailelerden (karsilastirma icin).
+    Toplu ret, ELE maddeleri ve bu bolum alinmaz."""
+    adaylar = sorted((int(m.group(1)), k) for k in RAPOR.glob("Ch_*")
+                     if (m := re.fullmatch(r"Ch_(\d+)", k.name)) and int(m.group(1)) != no
+                     and (k / "5_kararlar.json").exists() and (k / "5_inceleme.md").exists())
+    secilen = [x for x in adaylar if x[0] < no][-bolum_sayisi:] or adaylar[-bolum_sayisi:]
+    satirlar = []
+    for b, k in secilen:
+        for s in inceleme_oku((k / "5_inceleme.md").read_text(encoding="utf-8")):
+            if s.get("toplu") or s["sinif"] == "ELE" or s["kabul"] == s["ret"] or s["eski"] == s["yeni"]:
+                continue
+            satirlar.append((("ret" if s["ret"] else "kabul"), b, s))
+    ret_aile = {a for h, _, s in satirlar if h == "ret" for a in aileler(s["kural"])}
+    out = [f"- {h} · {b} K{s['k']} · {s['kural']} · «{tek_satir(s['eski'])[:kes]}» → «{tek_satir(s['yeni'])[:kes]}»"
+           for h, b, s in satirlar if h == "ret" or aileler(s["kural"]) & ret_aile]
+    if not out:
+        return ""
+    return ("<ele_emsal>\nÇevirmenin son bölümlerde elle verdiği kararlar (ELE ekinin 2. durumu için). "
+            "Bölüm · madde · kural · eski → yeni.\n" + "\n".join(out) + "\n</ele_emsal>\n\n")
+
+
 def tek_satir(s: str) -> str:
     return s.replace("\n", " ⏎ ")
 
@@ -642,7 +694,7 @@ def aileler(kural: str, sinif: str = "KARAR") -> set:
     out |= {"düzeltme" for _ in re.findall(r"düzeltme", kural)}
     out |= {f"dönem {m}" for m in re.findall(r"dönem (D\.\d)", kural)}
     out = out or {kural.split(" ")[0] if kural else "?"}
-    return {("SABLON " + a) if sinif == "SABLON" else a for a in out}
+    return {(sinif + " " + a) if sinif in ("SABLON", "ELE") else a for a in out}
 
 
 def bozuk_oneri(eski: str, yeni: str) -> str | None:
@@ -712,6 +764,9 @@ def ayni_degisiklik(maddeler: list) -> dict:
     return out
 
 
+ELENENLER = "Elenenler"
+
+
 def inceleme_yaz(no: int | str, uygulanan: list, karar: list, bilgi: list, kuru: bool,
                  terimler: list | None = None, *, onizleme: bool = False) -> str:
     baslik_no = f"{no}. bölüm" if isinstance(no, int) else str(no)
@@ -730,21 +785,27 @@ def inceleme_yaz(no: int | str, uygulanan: list, karar: list, bilgi: list, kuru:
                 f"  ✗ {tek_satir(d['eski'])}", f"  ✓ {tek_satir(d['yeni'])}"]
         if not onizleme:
             out.append(f"  {GERI_KUTU}")
-    out += ["", f"## Kararınızı bekleyenler ({sum(d.get('sinif') != 'SABLON' for d in karar)})", ""]
+    out += ["", f"## Kararınızı bekleyenler ({sum(d.get('sinif') not in ('SABLON', 'ELE') for d in karar)})", ""]
     if not onizleme:
         out += ["Her maddede bir kutuyu [x] yapın; ✓ satırını isterseniz değiştirin. 'hep' kararı",
             "karar defterine yazar, aynı örüntü bir daha sorulmaz. Sonra:",
             f"`./calistir.sh sonra {no} --kararlar`", ""]
     # SABLON maddeleri ayri bolumde: metin icin degil sablon icin geri bildirim.
     # Numaralar iki bolumde de K1'den devam eder; --kararlar hepsini ayni okur.
-    metin_k = [d for d in karar if d.get("sinif") != "SABLON"]
+    metin_k = [d for d in karar if d.get("sinif") not in ("SABLON", "ELE")]
     sablon_k = [d for d in karar if d.get("sinif") == "SABLON"]
-    izleyen = ayni_degisiklik(metin_k + sablon_k)
+    ele_k = [d for d in karar if d.get("sinif") == "ELE"]
+    izleyen = ayni_degisiklik(metin_k + sablon_k + ele_k)
     izleyenler = {}
     for i, o in izleyen.items():
         izleyenler.setdefault(o, []).append(i)
-    for i, d in enumerate(metin_k + sablon_k, 1):
-        if i == len(metin_k) + 1:
+    for i, d in enumerate(metin_k + sablon_k + ele_k, 1):
+        if ele_k and i == len(metin_k) + len(sablon_k) + 1:
+            out += [f"## {ELENENLER} ({len(ele_k)})", "",
+                    "Birleştirme bunları sormaya değer bulmadı (anlamı değiştirmeyen üslup önerisi); metin",
+                    "değişmedi. Birini istiyorsanız kabul edin. Boş kalanlar istatistiğe 'ele' diye yazılır,",
+                    "deftere gitmez; kabul ettikleriniz yanlış elemeyi ölçer.", ""]
+        if sablon_k and i == len(metin_k) + 1:
             out += [f"## Şablon geri bildirimi ({len(sablon_k)})", "",
                     "Dondurulmuş ya da öngörülmüş satırlar. Kabul, yalnız bu bölümün metnini değiştirir;",
                     "kalıp başka bölümlerde de geçiyorsa şablona/sözlüğe ayrıca işlenmeli.", ""]
@@ -1181,7 +1242,8 @@ def istatistik_satirlari_kur(no, secimler, akis, inceleme):
     for s in secimler:
         if s["kabul"] and s["ret"]:
             continue
-        karar = "kabul" if s["kabul"] else "ret" if s["ret"] else "bos"
+        karar = ("kabul" if s["kabul"] else "ret" if s["ret"]
+                 else "ele" if s.get("sinif") == "ELE" else "bos")
         for a in sorted(aileler(s["kural"], s.get("sinif", "KARAR"))):
             yeni.append(f"{no}\t{s['k']}\t{a}\t{int(s.get('on', False))}\t{karar}\t{akis}\t{inceleme or '-'}")
     return yeni
@@ -1208,7 +1270,8 @@ def motor_satirlari_kur(no, secimler, akis, inceleme):
         if s.get("omotor"):  # cift okuma: ayni dosyada 'okuma:<motor>'
             satir.append(dict(s, smotor="okuma:" + s["omotor"]))
     return [f"{no}\t{s['k']}\t{s.get('sinif', 'KARAR')}\t{s['kural']}\t{s['smotor']}\t"
-            f"{'kabul' if s['kabul'] else 'ret' if s['ret'] else 'bos'}\t{akis}\t{inceleme or '-'}" for s in satir]
+            f"{'kabul' if s['kabul'] else 'ret' if s['ret'] else 'ele' if s.get('sinif') == 'ELE' else 'bos'}"
+            f"\t{akis}\t{inceleme or '-'}" for s in satir]
 
 
 def motor_kaydet(yol: Path, no: int, secimler: list, akis: str = "sonra",
@@ -1241,7 +1304,7 @@ def motor_ozeti(yol: Path) -> str:
         ad, _, motor = p[4].rpartition(":")
         say, bolumler = tablolar.setdefault("okuma" if ad == "okuma" else "sadakat", ({}, set()))
         bolumler.add(p[0])
-        x = say.setdefault(motor, {"kabul": 0, "ret": 0, "bos": 0})
+        x = say.setdefault(motor, {"kabul": 0, "ret": 0, "bos": 0, "ele": 0})
         x[p[5]] += 1
     parcalar = []
     for ad in ("sadakat", "okuma"):
@@ -1264,7 +1327,7 @@ def istatistik_ozeti(yol: Path) -> str:
         return f"YOK: {yol}"
     say = {}
     for p in guncel_istatistik(yol):
-        x = say.setdefault(p[2], {"kabul": 0, "ret": 0, "bos": 0, "kaldirilan": 0, "bolum": set()})
+        x = say.setdefault(p[2], {"kabul": 0, "ret": 0, "bos": 0, "ele": 0, "kaldirilan": 0, "bolum": set()})
         x[p[4]] += 1
         x["bolum"].add(p[0])
         if p[3] == "1" and p[4] != "kabul":
@@ -1641,7 +1704,7 @@ class Bolum:
     # -- birlestir
     def birlestir(self, sadakat_ciktilari: list[Path] | None = None,
                   okuma_dosyalari: list[Path] | None = None, *, donem=True, ses_ayari=True) -> list:
-        """Butun gecislerin bulgulari tek listeye: KESIN / KARAR / SABLON + bilgi."""
+        """Butun gecislerin bulgulari tek listeye: KESIN / KARAR / SABLON / ELE + bilgi."""
         k = self.klasor
 
         def oku(ad):
@@ -1667,7 +1730,7 @@ class Bolum:
                 '(`"sadakat_motor": ["claude", "codex"]`); biri verdiyse yalnız onu. Aynı yerde '
                 "farklı sorunlar ayrı maddedir. `yeni` için iki öneri farklıysa birini harfi "
                 "harfine al, ötekini `neden`'e yaz. Bu modda sadakat kaynaklı madde KESIN "
-                "olamaz, KARAR'dır.\n\n" + sadakat)
+                + ("olamaz; KARAR ya da ELE olur.\n\n" if ELE_ACIK else "olamaz, KARAR'dır.\n\n") + sadakat)
         if okuma_dosyalari is None:
             okuma_dosyalari = [k / "1_okuma_cikti.md"]
         if len(okuma_dosyalari) > 1:
@@ -1691,7 +1754,9 @@ class Bolum:
         dokum = duz[arama_bas + m2.start():].lstrip() if m2 else duz
         metin = (
             f"{istem('birlestir')}\n\n---\n\n"
-            f"{kararlar_blogu()}"
+            + (f"{(ISTEMLER / ELE_ISTEM).read_text(encoding='utf-8').rstrip()}\n\n---\n\n"
+               f"{ele_emsal_blogu(self.no)}" if ELE_ACIK else "")
+            + f"{kararlar_blogu()}"
             f"{self.sablon_blogu('bolum_sablonu')}\n\n"
             f"<bolum>\n{self.dosya.read_text(encoding='utf-8').rstrip()}\n</bolum>\n\n"
             f"<okuma>\n{okuma}\n</okuma>\n\n"
@@ -1790,6 +1855,10 @@ class Bolum:
                     not kanit or not kesin_duzeltme_kaniti(d, asil, kanit, supheli)):
                 d["sinif"] = "KARAR"
                 d["neden"] = (d.get("neden", "") + " [otomatik dizgi düzeltmesi doğrulanamadı]").strip()
+            if d["sinif"] == "ELE" and (engel := ele_engeli(d)):
+                d["sinif"] = "KARAR"
+                if engel != "LOTM_ELE=0":
+                    d["neden"] = (d.get("neden", "") + f" [elenmedi: {engel}]").strip()
         yayimli = self.yayimlandi()
         if yayimli:
             # Eski sablona geri bildirim: o sablon bir daha kullanilmaz.
@@ -1815,20 +1884,24 @@ class Bolum:
                              kuru, terimler, onizleme=kuru)
         if kuru:
             lotm.atomik_yaz(inceleme, metin)
-            return f"kuru: {len(uygulanan)} uygulanirdi, {len(karar)} karar -> {inceleme.name}"
+            elenen = sum(d.get("sinif") == "ELE" for d in karar)
+            return f"kuru: {len(uygulanan)} uygulanirdi, {len(karar) - elenen} karar, {elenen} elenen -> {inceleme.name}"
         metin = inceleme_katmanla(metin)
         raporlar = {inceleme: metin,
                     self.klasor / "5_uygulanan.diff": fark_metni(asil, yeni, self.dosya.name),
                     self.klasor / UYGULANDI: json.dumps(
                         {"zaman": time.strftime("%Y-%m-%d %H:%M"), "uygulanan": len(uygulanan),
-                         "karar": len(karar)}, ensure_ascii=False)}
+                         "karar": sum(d.get("sinif") != "ELE" for d in karar),
+                         "elenen": sum(d.get("sinif") == "ELE" for d in karar)}, ensure_ascii=False)}
         try:
             otomatik_yaz(inceleme, self.dosya.parent, {self.dosya: anlik},
                          {self.dosya: yeni} if uygulanan else {}, raporlar,
                          etiket=f"sonra-Ch_{self.no}")
         except (OSError, ValueError) as e:
             return f"HATA: {e}"
-        return f"{len(uygulanan)} kesin duzeltme uygulandi, {len(karar)} karar bekliyor -> 5_inceleme.md"
+        elenen = sum(d.get("sinif") == "ELE" for d in karar)
+        return (f"{len(uygulanan)} kesin duzeltme uygulandi, {len(karar) - elenen} karar bekliyor"
+                + (f", {elenen} elendi" if elenen else "") + " -> 5_inceleme.md")
 
     def kararlari_isle(self, kuru: bool) -> str:
         """5_inceleme.md'de isaretlenenleri uygular; 'hep' olanlari karar defterine yazar."""
