@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import sablon_oneri as O  # noqa: E402
+import yanki as Y  # noqa: E402
 import sablon as SB  # noqa: E402
 import sonra as S  # noqa: E402
 
@@ -50,14 +51,14 @@ def test_eski_bul_ve_ekle():
 
 def test_donmus():
     blok = '### # · x\n- **Donmuş:** "kara yeşil", “aşındır-”\n'
-    assert O.donmus_eksik(blok, "kara yeşil leke aşındırdı") == []
-    assert O.donmus_eksik(blok, "Kara yeşil leke") == []
-    assert O.donmus_eksik(blok, "yüzeyi aşındırdı") == []
-    assert O.donmus_eksik(blok, "yeşil") == ["kara yeşil", "aşındır"]
-    assert O.donmus_eksik("### # · x\n", "kara yeşil leke") == ["Donmuş satırı yok"]
+    assert Y.donmus_eksik(blok, "kara yeşil leke aşındırdı") == []
+    assert Y.donmus_eksik(blok, "Kara yeşil leke") == []
+    assert Y.donmus_eksik(blok, "yüzeyi aşındırdı") == []
+    assert Y.donmus_eksik(blok, "yeşil") == ["kara yeşil", "aşındır"]
+    assert Y.donmus_eksik("### # · x\n", "kara yeşil leke") == ["Donmuş satırı yok"]
     blok = '''- **Donmuş:** "İnci'nin ışığı"'''
-    assert O.donmus_eksik(blok, "inci’nin IŞIĞI") == []
-    assert O.donmus_eksik(blok, "ınci’nin IŞIĞI") == ["İnci'nin ışığı"]
+    assert Y.donmus_eksik(blok, "inci’nin IŞIĞI") == []
+    assert Y.donmus_eksik(blok, "ınci’nin IŞIĞI") == ["İnci'nin ışığı"]
 
 
 def test_metinde_mi():
@@ -290,9 +291,9 @@ def test_yanki_uygulamasi_defter_sonundaki_ekleri_korur(tmp_path, monkeypatch, c
     assert yeni.endswith(ekler)
     assert yeni.index("### #352 · Leke") < yeni.index("### #353 · Bulut") < yeni.index(ekler)
     assert (tmp_path / "yedek" / defter.name).read_text(encoding="utf-8") == onceki
-    girdiler = S.yanki_girisleri(yeni)
-    assert girdiler[11] == S.yanki_girisleri(onceki)[11]
-    assert S.yanki_secimi(89, girdiler) == [352, 353]
+    girdiler = Y.girisler(yeni)
+    assert girdiler[11] == Y.girisler(onceki)[11]
+    assert [g.no for g, _ in Y.bolum_secimi(girdiler, 89, "")] == [352, 353]
 
     assert O.kararlar(89, tmp_path) == 0
     assert defter.read_text(encoding="utf-8") == yeni

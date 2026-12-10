@@ -325,7 +325,8 @@ DEFTER = """\
 
 
 def test_bolum_numaralari_paragraf_aralik_ve_donem():
-    f = S.bolum_numaralari
+    import yanki
+    f = yanki.bolum_numaralari
     assert f("62 ¶34") == {62}
     assert f("2 (ilk ad); 51, 55, 58, 60 (tekrarlar)") == {2, 51, 55, 58, 60}
     assert f("**115–116**; 185; 203–204") == {115, 116, 185, 203, 204}
@@ -335,20 +336,23 @@ def test_bolum_numaralari_paragraf_aralik_ve_donem():
 
 
 def test_yanki_girisleri_alanlar_ve_kullanim_kesilir():
-    g = S.yanki_girisleri(DEFTER)
+    import yanki
+    g = yanki.girisler(DEFTER)
     assert sorted(g) == [7, 75, 79, 82]
-    assert g[75]["kurulum"] == "62 ¶34" and g[75]["odeme"].startswith("**115**")
-    assert "## Kullanım" not in g[82]["blok"] and g[82]["blok"].startswith("### #82")
-    assert g[75]["blok"].count("Glacis'in pişmanlığı") == 1
+    assert g[75].kurulum == "62 ¶34" and g[75].odeme.startswith("**115**")
+    assert "## Kullanım" not in g[82].blok and g[82].blok.startswith("### #82")
+    assert g[75].blok.count("Glacis'in pişmanlığı") == 1
 
 
 def test_yanki_secimi_kurulum_odeme_ve_ek():
-    g = S.yanki_girisleri(DEFTER)
-    assert S.yanki_secimi(62, g) == [75, 79]
-    assert S.yanki_secimi(115, g) == [75, 79]
-    assert S.yanki_secimi(58, g) == [7]
-    assert S.yanki_secimi(10, g) == []
-    assert S.yanki_secimi(10, g, ek=(7, 999)) == [7]
+    import yanki
+    g = yanki.girisler(DEFTER)
+    sec = lambda no, ek=(): [x.no for x, _ in yanki.bolum_secimi(g, no, "", ek)]  # noqa: E731
+    assert sec(62) == [75, 79]
+    assert sec(115) == [75, 79]
+    assert sec(58) == [7]
+    assert sec(10) == []
+    assert sec(10, ek=(7, 999)) == [7]
 
 
 def test_yanki_blogu_dosyadan(tmp_path, monkeypatch):
@@ -361,6 +365,25 @@ def test_yanki_blogu_dosyadan(tmp_path, monkeypatch):
     assert S.yanki_blogu(10) == ""
     monkeypatch.setattr(S, "YANKI", tmp_path / "yok.md")
     assert S.yanki_blogu(62) == ""
+
+
+def test_yanki_blogu_cince_capayla_secer(tmp_path, monkeypatch):
+    import yanki
+    d = tmp_path / "Echo_Notes.md"
+    d.write_text("""### #5 · Capa
+
+`Kalıp · orta · denetlenmedi`
+
+- **Kurulum:** 3
+- **Donmuş:**
+  - «pişman» ← 后悔不已
+- **Ödeme:** ileride
+""", encoding="utf-8")
+    monkeypatch.setattr(S, "YANKI", d)
+    monkeypatch.setattr(yanki, "_zh_bolumler_ham", lambda no: "他很后悔不已" if no == 40 else "无关")
+    monkeypatch.setattr(yanki, "yayginlik", lambda zh: 0.01)
+    assert "### #5 · Capa" in S.yanki_blogu(40)  # numara yok, Cince capa kaynakta
+    assert S.yanki_blogu(41) == ""
 
 
 def test_aileler_alt_madde_ek_ve_sablon():

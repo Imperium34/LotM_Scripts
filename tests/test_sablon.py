@@ -158,6 +158,9 @@ def test_kopyala_istem_bozmaz_mtime_tazeler_ve_eski_tsv_kaldirir(tmp_path, monke
 
 def test_uret_write_ve_edit_izni_verir_ve_eski_oturumu_yedekler(tmp_path, monkeypatch):
     d = _ortam_kur(tmp_path, monkeypatch, no=86)
+    # Claude yolunun izinleri sinanir; varsayilan motor (antigravity) agy
+    # kurulu makinede secilirdi.
+    monkeypatch.setenv("LOTM_MOTOR_SABLON", "claude")
     klasor = d["rapor"] / "Ch_86"
     klasor.mkdir(parents=True)
     (klasor / "sohbet.md").write_text("ESKI SOHBET\n", encoding="utf-8")
@@ -257,13 +260,16 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
 
     assert SB.main(["86", "--manuel"]) == 0
     klasor = d["rapor"] / "Ch_86-manuel"
-    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler", "yanki_adaylari.md"}
+    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler", "yanki_adaylari.md", SB.YANKI_SECIM}
     ekler = {y.name: y.read_text(encoding="utf-8") for y in (klasor / "ekler").iterdir()}
     assert set(ekler) == {
         "kilavuzlar.txt", "sabit_cekirdek.txt", "kaynak.txt", "terim_dokumu.txt",
         "dizin_ve_ses_ozeti.txt", "yanki_defteri.txt", "onceki_bolum.txt", "words.txt",
-        "Klein.txt", "Side_Character_Maps.txt",
+        "Klein.txt", "Side_Character_Maps.txt", "yanki_defteri_tam.txt",
     }
+    # Sablona bolume dusen Yanki girisleri okunur, tam defter yalniz aranir.
+    assert "===== GİRDİ: yanki_bolum.md =====" in ekler["yanki_defteri.txt"]
+    assert "===== GİRDİ: Echo_Notes.md =====" in ekler["yanki_defteri_tam.txt"]
     assert ekler["kaynak.txt"] == f"===== GİRDİ: kaynak.md =====\n¶1\nZH: {cince}\nEN: A test\n"
     assert "267 ¶1 (ZH)" in ekler["yanki_defteri.txt"]
     assert "===== GİRDİ: yanki_adaylari.md =====" in ekler["yanki_defteri.txt"]

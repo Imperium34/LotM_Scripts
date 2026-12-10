@@ -99,6 +99,9 @@
 #      ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]  Cince ve Ingilizce kaynagin
 #                             birbirine uymadigi bolumler (bkz. kaynak_denetle.py;
 #                             zincirde YOK: kaynaklar sabit, istenince calisir)
+#      ./calistir.sh yanki denetle [--bolum N]  Yanki Defteri: Donmus dizeler yayimlanmis
+#                             metinde mi, kaynak tekrar edince ceviri de mi (bkz. yanki.py;
+#                             'bolum N' zincirinde 9. adim)
 #
 #  FARK: denetim, lint, bicim, toplu, takvim ve belgeler adimlari tam
 #  korpusta calisinca bulgularini Reports/bulgular/'a yazar ve sonunda
@@ -656,7 +659,7 @@ adim_bolum() {
   local sablon="$SABLONLAR/Ch_$no.md"
   local bolum_kodu=0
 
-  mavi "[1/8] Baslik ve yayin tarihi..."
+  mavi "[1/9] Baslik ve yayin tarihi..."
   # Beklenen tarihi de yazar: yeni bolumun on maddesine oradan kopyalayin.
   bolum_adimi adim_takvim --bolum "$no" || kirmizi "  BASLIK/TARIH HATASI -- yayinlamadan once duzeltin"
 
@@ -665,7 +668,7 @@ adim_bolum() {
     bolum_kodu=2
   fi
 
-  mavi "[6/8] Bicim: dizgi kurallari ve bolumun oteki bolumlere gore sapmasi..."
+  mavi "[6/9] Bicim: dizgi kurallari ve bolumun oteki bolumlere gore sapmasi..."
   # Tek dosya kipinde bolum, yayimlanmis butun bolumlerle karsilastirilir
   # (NORMDAN SAPAN BOLUMLER). Tabandakiler bastirilir; taslak bolumun kendi
   # hatalari tabanda olmadigi icin hepsi gorunur.
@@ -677,7 +680,7 @@ adim_bolum() {
     kirmizi "  ATLANDI: $BOLUMLER yok."
   fi
 
-  mavi "[7/8] Bekleyen kesin duzeltme var mi? (sapka, lint, bicim; KURU)"
+  mavi "[7/9] Bekleyen kesin duzeltme var mi? (sapka, lint, bicim; KURU)"
   # Haftalik zincirin yazacagi seyleri yayindan ONCE gosterir: Alger'in,
   # Firaseti, layık boyle 67-68'e kadar geldi. Hicbir dosya degismez.
   local dkod=0
@@ -690,12 +693,16 @@ adim_bolum() {
     bolum_kodu=2
   fi
 
-  mavi "[8/8] Kapanis denetimi (hizalamadan bagimsiz)..."
+  mavi "[8/9] Kapanis denetimi (hizalamadan bagimsiz)..."
   if [[ ! -f "$sablon" ]]; then
     kirmizi "  ATLANDI: $sablon yok."
   else
     bolum_adimi denetim_komutu "$TOOLS/kapanis_denetle.py" "$sablon" --bolum "$no" || true
   fi
+
+  mavi "[9/9] Yanki Defteri: bu bolumun kurulum/odeme dizeleri ve sapma..."
+  bolum_adimi python3 "$TOOLS/yanki.py" denetle --bolum "$no" ||
+    kirmizi "  YANKI BULGUSU -- Donmus dizeyi ya da bolumu karsilastirin (Tools/Voice_Maps/Echo_Notes.md)"
   return "$bolum_kodu"
 }
 
@@ -872,6 +879,7 @@ Bölüm ve çeviri
   ./calistir.sh incele N|--okuma A-B|--dosya YOL
   ./calistir.sh sayi N|A-B|N,M
   ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]
+  ./calistir.sh yanki denetle [--bolum N] | ozet | goster N | tam   Yankı Defteri denetimi ve dönüşümü
 
   ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
   ./calistir.sh kullanim                 Model abonelik kotaları
@@ -910,6 +918,7 @@ case "$komut" in
   once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) exec python3 "$TOOLS/$komut.py" "$@" ;;
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
   sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
+  yanki) exec python3 "$TOOLS/yanki.py" "$@" ;;
 esac
 
 # Dizine veya dosyalara dokunmadan önce kullanımı doğrula.

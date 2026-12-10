@@ -20,9 +20,10 @@ ADIMLAR (sira bagimliliktan gelir)
                okuma ciktisi varsa SADAKAT? satirlari ilgili partiye girer;
                okuma sonradan biterse girdiler yeniden yazilir ve eski
                sadakat ciktilari ESKIMIS gorunur.
-               Yanki Defteri'nden (Tools/Voice_Maps/Echo_Notes.md) kurulumu ya
-               da odemesi bu bolumde olan girisler <yanki_defteri> olarak
-               girer; 'ileride' odemeli girisler --yanki N,N ile eklenir.
+               Yanki Defteri'nden (Tools/Voice_Maps/Echo_Notes.md) bu bolumu
+               ilgilendiren girisler <yanki_defteri> olarak girer (secim
+               yanki.bolum_secimi: sablon ve okuma ile ayni); baska girisler
+               --yanki N,N ile eklenir.
     duzeltme   3_duzeltme_girdi.md  ->  3_duzeltme_cikti.md
                ciktidaki tam metin bolumle karsilastirilir: 3_duzeltme_fark.diff
                (gecis bolum dosyasina yazmaz; degisiklikler birlestirmeye gider)
@@ -92,6 +93,7 @@ KOK = Path(os.environ.get("LOTM_KOK") or BETIKLER.parent)
 import lotm  # noqa: E402  (ortak: yedek_klasoru, bolum_listesi, cekirdek_istem)
 from karar_yazimi import karar_yazimi, madde_anahtari, degistir, otomatik_yaz  # noqa: E402
 import motorlar  # noqa: E402
+import yanki  # noqa: E402  (Yanki Defteri: ayristirma + secim tek yerde)
 from motorlar import (VARSAYILAN_MODEL, VARSAYILAN_EFOR, claude_komutu, claude_calistir,  # noqa: E402,F401
                       MOTORLAR, MOTOR_KOMUTU, AGY_EFOR, AGY_MODEL, CODEX_EFOR, CODEX_MODEL,
                       VARSAYILAN_MOTOR, ikinci_motor, cikti_motoru, motor_sec, codex_komutu,
@@ -446,66 +448,12 @@ def kararlar_blogu() -> str:
 
 # ------------------------------------------------------------------ yanki defteri
 
-YANKI_BASLIK = re.compile(r"^### #(\d+) · .*$", re.M)
-
-
-def yanki_girisleri(metin: str) -> dict:
-    """Echo_Notes.md -> {no: {"blok": tam metin, "kurulum": ..., "odeme": ...}}."""
-    out = {}
-    for parca in re.split(r"(?=^### #\d+ · )", metin, flags=re.M):
-        m = YANKI_BASLIK.match(parca)
-        if not m:
-            continue
-        no = int(m.group(1))
-        # Son girisin kuyrugu '## Kullanim' bolumunu icermesin.
-        blok = re.split(r"\n## ", parca)[0].rstrip()
-
-        def alan(ad):
-            f = re.search(r"- \*\*%s:\*\* (.*)" % ad, blok)
-            return f.group(1) if f else ""
-        out[no] = {"blok": blok, "kurulum": alan("Kurulum"),
-                   "donmus": alan("Donmuş"), "odeme": alan("Ödeme")}
-    return out
-
-
-def bolum_numaralari(alan: str) -> set:
-    """Bir Kurulum/Odeme hucresindeki BOLUM numaralari.
-
-    Paragraf numaralari (¶N), yil/tarih, 'CoI N' ve 'N. Asama' atilir; 'A–B'
-    araligi yalniz dar ise (<=3) acilir: '115–116' iki bolumdur, '220–1165'
-    bir donem tanimidir.
-    """
-    alan = re.sub(r"¶\d+(?:\s*[–-]\s*¶?\d+)?", " ", alan)
-    alan = re.sub(r"\d{4}-\d{2}-\d{2}|\b20\d\d\b|CoI\s*\d+|\d+\.\s*Aşama", " ", alan)
-    nolar = set()
-    for m in re.finditer(r"(\d+)(?:\s*[–-]\s*(\d+))?", alan):
-        a, b = int(m.group(1)), m.group(2)
-        if b is None:
-            nolar.add(a)
-        elif 0 <= int(b) - a <= 3:
-            nolar.update(range(a, int(b) + 1))
-    return nolar
-
-
-def yanki_secimi(no: int, girisler: dict, ek: tuple = ()) -> list:
-    """Bu bolumu ilgilendiren giris numaralari: kurulumu ya da odemesi bu bolumde, + elle ekler."""
-    secilen = {n for n, g in girisler.items()
-               if no in bolum_numaralari(g["kurulum"]) or no in bolum_numaralari(g["odeme"])}
-    secilen |= {n for n in ek if n in girisler}
-    return sorted(secilen)
-
-
-def yanki_blogu(no: int, ek: tuple = ()) -> str:
-    """Sadakat gecisine <yanki_defteri>; defter yoksa ya da giris yoksa bos dize."""
+def yanki_blogu(no: int, ek: tuple = (), not_: str = "") -> str:
+    """<yanki_defteri> (sadakat, okuma); defter yoksa ya da giris yoksa bos dize.
+    Ayristirma ve secim yanki.py'de (sablonla ayni: yanki.bolum_secimi) + elle ekler (--yanki)."""
     if not YANKI.exists():
         return ""
-    girisler = yanki_girisleri(YANKI.read_text(encoding="utf-8"))
-    secilen = yanki_secimi(no, girisler, ek)
-    if not secilen:
-        return ""
-    return ("<yanki_defteri>\n"
-            + "\n\n".join(girisler[n]["blok"] for n in secilen)
-            + "\n</yanki_defteri>")
+    return yanki.defter_blogu(yanki.girisler(YANKI.read_text(encoding="utf-8")), no, ek, not_)
 
 
 def ses_blogu(no: int, tr: str) -> str:
@@ -1664,7 +1612,7 @@ class Bolum:
         if sorular is not None:
             not_ = f"{len(sorular)} SADAKAT? ({len(yersiz)} tanesinin yeri bulunamadi)"
         if yanki_blok:
-            n = len(YANKI_BASLIK.findall(yanki_blok))
+            n = yanki.giris_sayisi(yanki_blok)
             not_ = (not_ + "; " if not_ else "") + f"{n} yanki girisi"
         return ciftler, not_
 

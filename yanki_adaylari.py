@@ -155,11 +155,11 @@ def rapor(no: int, kaynak: str, defter: Path, kelimeler: Path) -> str:
     if not adaylar:
         return "\n".join([*satirlar, "Eşik üstünde aday yok.", ""])
 
-    from sonra import bolum_numaralari, yanki_girisleri
+    import yanki
 
     baglar = {}
-    for kimlik, giris in yanki_girisleri(defter.read_text(encoding="utf-8")).items():
-        bolumler = bolum_numaralari(giris["kurulum"]) | bolum_numaralari(giris["odeme"])
+    for kimlik, giris in yanki.girisler(defter.read_text(encoding="utf-8")).items():
+        bolumler = yanki.bolum_numaralari(giris.kurulum) | yanki.bolum_numaralari(giris.odeme)
         if no in bolumler:
             baglar[kimlik] = bolumler
     for sira, aday in enumerate(adaylar, 1):

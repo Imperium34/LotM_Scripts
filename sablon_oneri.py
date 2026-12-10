@@ -50,10 +50,11 @@ BETIKLER = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETIKLER))
 
 import lotm  # noqa: E402
+import yanki as Y  # noqa: E402  (Yanki Defteri ayristirma/ekleme tek yerde)
 
 KOK = lotm.KOK
 KELIMELER = lotm.KELIMELER
-YANKI = KOK / "Tools" / "Voice_Maps" / "Echo_Notes.md"
+YANKI = Y.DEFTER
 KUYRUK = KOK / "Tools" / "Voice_Maps" / "Harita_Kuyrugu.md"
 KUYRUK_BAS = """# Ses haritası kuyruğu
 
@@ -277,8 +278,7 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
             d.append(f"'{kalin(satir)}' yayımlanmış {no}'da geçmiyor: ✓'yi metne göre düzeltin")
         return d
     basliklar = kelime_basliklari(kelimeler)
-    yanki_basliklari = {re.sub(r"^### #\d+\s*·\s*", "", s).strip().lower()
-                        for s in yanki.splitlines() if re.match(r"^### #\d+", s)}
+    yanki_basliklari = Y.basliklar(yanki)
     k = 0
     katmanlar = []
 
@@ -511,49 +511,6 @@ def basliga_ekle(metin: str, baslik: str, satir: str) -> str | None:
     return "\n".join(satirlar)
 
 
-def donmus_eksik(blok: str, bolum: str) -> list:
-    """Donmus dizelerinden biri eslesirse bos, hicbiri eslesmezse eksik dizeler."""
-    m = re.search(r"^- \*\*Donmuş:\*\*(.*)$", blok, re.M)
-    if not m:
-        return ["Donmuş satırı yok"]
-    norm = lambda s: s.replace("’", "'").replace("‘", "'")  # noqa: E731
-    metin = lotm.tr_kucult(norm(bolum))
-    eksik = []
-    for d in re.findall(r"\"([^\"]+)\"|“([^”]+)”", m.group(1)):
-        d = norm((d[0] or d[1]).strip()).rstrip("-").rstrip(".")
-        if not d:
-            continue
-        if lotm.tr_kucult(d) in metin:
-            return []
-        eksik.append(d)
-    return eksik
-
-
-def yankiya_ekle(metin: str, giris: str) -> str:
-    """Yeni kaydı son girişin ardına, defter sonundaki eklerden önce koy."""
-    basliklar = list(re.finditer(r"^### #(\d+)", metin, re.M))
-    numaralar = [int(b[1]) for b in basliklar]
-    birlesimler = re.search(
-        r"^## Birleştirilen kayıtlar[ \t]*\n(.*?)(?=^## |\Z)", metin, re.M | re.S
-    )
-    if birlesimler:
-        for satir in re.findall(r"^- (#[\d#, ]+ → #\d+)[ \t]*$", birlesimler[1], re.M):
-            numaralar.extend(map(int, re.findall(r"#(\d+)", satir)))
-    if basliklar:
-        son = basliklar[-1].end()
-        ek = re.search(r"^## ", metin[son:], re.M)
-        kesim = son + ek.start() if ek else len(metin)
-    else:
-        kesim = birlesimler.start() if birlesimler else len(metin)
-
-    sira = max(numaralar, default=0) + 1
-    blok = re.sub(r"^### #?\d*\s*·", f"### #{sira} ·", giris, count=1)
-    blok = re.sub(r"^(### .*)\n(?!\n)", r"\1\n\n", blok, count=1)
-    ana = metin[:kesim].rstrip("\n")
-    ekler = metin[kesim:]
-    return (ana + "\n\n" if ana else "") + blok.rstrip("\n") + "\n" + ("\n" + ekler if ekler else "")
-
-
 def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
     yol = klasor / "oneriler.md"
     if not yol.exists():
@@ -626,13 +583,13 @@ def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
             kuyruk = kuyruga_ekle(kuyruk, m["kural"], no, m["yeni"])
             say["harita"] += 1
         elif m["sinif"] == "YANKI":
-            eksik = donmus_eksik(m["yeni"], bolum)
+            eksik = Y.donmus_eksik(m["yeni"], bolum)
             if eksik:
                 sorunlar.append(f"K{m['k']} ({m['kural']}) — Yayımlanmış {no}. bölümde Donmuş eşleşmesi yok. "
                                 + ", ".join(f"'{e}'" for e in eksik) + " (✓'yi düzeltin)")
                 say["uygulanamadı"] += 1
                 continue
-            yanki = yankiya_ekle(yanki, m["yeni"])
+            yanki = Y.ekle(yanki, Y.kesinlestir(m["yeni"]))
             say["yankı"] += 1
         yapilan[kimlik(m)] = f"K{m['k']} {m['sinif']} {m['kural']}"
 

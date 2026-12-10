@@ -82,6 +82,9 @@ SOHBET_ISARETI = "===== SOHBET ====="
 GIRDI_ISARETI = "===== GİRDİ: {} ====="
 KILAVUZ_EKI = "kilavuzlar.txt"
 ONCEKI_BOLUM_EKI = "onceki_bolum.txt"
+# Sablona tam defter (~250 KB) yerine bolume dusen girisler (yanki.bolum_defteri);
+# tam defter yeni giris onermeden once aranir ("echo (tam)").
+YANKI_SECIM = "yanki_bolum.md"
 MANUEL_EKLER = {
     "system_core": "sabit_cekirdek.txt",
     "chapter_text": "kaynak.txt",
@@ -90,6 +93,7 @@ MANUEL_EKLER = {
     "schema": "dizin_ve_ses_ozeti.txt",
     "echo": "yanki_defteri.txt",
     "echo_candidates": "yanki_defteri.txt",
+    "echo (tam)": "yanki_defteri_tam.txt",
     "previous_template": ONCEKI_BOLUM_EKI,
     "previous_chapter": ONCEKI_BOLUM_EKI,
     "review": ONCEKI_BOLUM_EKI,
@@ -259,7 +263,7 @@ def girdiler(no: int, klasor: Path) -> list[tuple[str, Path, str]]:
         ("reserved_index", HAZIRLIK / "ayrilmis_dizin.md", "oku"),
         ("voicemaps: bu bölümün karakterleri, aşamaları ve girişleri (Klein.md + Side_Character_Maps.md'den)",
          ONCE / f"Ch_{no}" / "ses_haritasi.md", "oku"),
-        ("echo", HARITALAR / "Echo_Notes.md", "oku"),
+        ("echo", klasor / YANKI_SECIM, "oku"),
         ("echo_candidates", klasor / yanki_adaylari.RAPOR_ADI, "oku"),
         ("schema", HARITALAR / "Schema.md", "oku"),
         ("previous_template", SABLONLAR / f"Ch_{onceki}.md", "oku?"),
@@ -268,6 +272,7 @@ def girdiler(no: int, klasor: Path) -> list[tuple[str, Path, str]]:
         ("voicemaps (tam)", HARITALAR / "Klein.md", "ara"),
         ("voicemaps (tam)", HARITALAR / "Side_Character_Maps.md", "ara"),
         ("glossary", KELIMELER, "ara"),
+        ("echo (tam)", HARITALAR / "Echo_Notes.md", "ara"),
     ]
 
 
@@ -528,7 +533,7 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         return None, 1
 
     for e, y, kip in liste:
-        if kip == "oku" and y not in (kaynak, aday_yolu) and not y.is_file():
+        if kip == "oku" and y not in (kaynak, aday_yolu, klasor / YANKI_SECIM) and not y.is_file():
             print(f"HATA: zorunlu girdi yok: <{e}> {y}")
             return None, 1
 
@@ -545,6 +550,14 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         return None, 1
     klasor.mkdir(parents=True, exist_ok=True)
     lotm.atomik_yaz(aday_yolu, adaylar)
+    try:
+        import yanki
+        zh = "\n".join(s[4:] for s in metin.splitlines() if s.startswith("ZH: "))
+        defter = yanki.defter_oku(HARITALAR / "Echo_Notes.md")
+        lotm.atomik_yaz(klasor / YANKI_SECIM, yanki.bolum_defteri(defter, no, zh))
+    except (OSError, UnicodeError) as e:
+        print(f"HATA: bölümün Yankı girişleri hazırlanamadı ({e})")
+        return None, 1
 
     paket = None
     if manuel:

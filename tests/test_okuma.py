@@ -119,15 +119,17 @@ def test_aralik_etiketi():
     assert O.aralik_etiketi([42]) == "Ch_42"
 
 
-def test_yanki_secimi_akilli():
-    girisler = S.yanki_girisleri(YANKI_ORNEK)
-    # 14. bolum: #7 Donmus'te gecer; #2 'Kaptan' surekli; #16 (kurulum 26 > 14) cikmamali.
-    metin_14 = "---\ntitle: x\n---\n\nKaptan kapıdan içeri girdi, Kızıl Ay şeklini çizdi.\n"
-    assert O.yanki_secimi_akilli(14, girisler, metin_14) == [2, 7]
-
-    # 70. bolum: #16 ve #22 surekli ve metinde geciyor; #99 (kurulum 500 > 70) cikmamali.
-    metin_70 = "---\ntitle: x\n---\n\nKlein kaşlarının arasına iki kez vurdu. Ulu Ece'ye medholsun.\n"
-    assert O.yanki_secimi_akilli(70, girisler, metin_70) == [16, 22]
+def test_yanki_blogu_sablon_secimini_kullanir(tmp_path, monkeypatch):
+    import yanki
+    d = tmp_path / "Echo_Notes.md"
+    d.write_text(YANKI_ORNEK, encoding="utf-8")
+    monkeypatch.setattr(S, "YANKI", d)
+    monkeypatch.setattr(yanki, "_zh_bolumler_ham", lambda no: "")
+    blok = O.yanki_blogu_akilli(18)  # #1 kurulumu 18
+    assert blok.startswith("<yanki_defteri>\n> Not (betik):") and blok.endswith("</yanki_defteri>\n\n")
+    assert "### #1 · Chanis" in blok and "### #7 ·" not in blok
+    assert "### #7 ·" in O.yanki_blogu_akilli(18, ek=(7,))
+    assert O.yanki_blogu_akilli(14) == ""
 
 
 def test_sablon_kirp_ve_yayimlanmis(tmp_path, monkeypatch):

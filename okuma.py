@@ -18,8 +18,8 @@ YANKI DEFTERI + SABLON:
   - Yayimlanmis bolumlerde eski sablon yerine yalniz Yanki Defteri verilir.
   - Yayimlanmamis bolumlerde Yanki Defteri + kirpilmis sablon (A.1/A.2 Turkce
     terimleri + B Dondurulan satirlar + D Hitap tablosu; --tam-sablon ile tam).
-  - Yanki secimi Kurulum/Odeme/Donmus bolum eslesmesine ek olarak surekli
-    ('ileride'/'her'/'boyunca') girislerin Donmus ifadelerini metinde arar.
+  - Yanki secimi sablon ve sadakatle ayni (yanki.bolum_secimi): Kurulum/Odeme
+    bolumu aniyor ya da girisin Cince capasi bolum kaynaginda geciyor.
 
 Kullanim:
     ./calistir.sh okuma 1-20                     girdileri hazirla + durum / hazirsa inceleme
@@ -56,14 +56,6 @@ RAPOR = Path(os.environ.get("LOTM_OKUMA_RAPOR") or BETIKLER / "Reports" / "okuma
 ZH_KONTROL_VARSAYILAN = os.environ.get("LOTM_ZH_KONTROL", "1") not in ("", "0")
 UYGULANDI = "uygulandi.json"
 KARARLAR_ISLENDI = "kararlar.json"
-
-YANKI_SUREKLI = re.compile(r"ileride|boyunca|her\b|sonraki|tekrar", re.I)
-YANKI_ALINTI = re.compile(r"\"([^\"]{2,120})\"|'([^']{2,120})'|“([^”]{2,120})”|‘([^’]{2,120})’|_([^_]{2,120})_|«([^»]{2,120})»")
-YANKI_DURAK = {"ve", "ile", "bir", "bu", "şu", "da", "de", "ama", "fakat", "ya", "veya",
-               "gibi", "için", "daha", "çok", "en", "ne", "ben", "sen", "biz", "siz", "onlar",
-               "evet", "hayır", "yok", "var", "kötü", "iyi", "kısa", "uzun", "eski", "yeni",
-               "söz", "sözcük", "bölüm", "örnek", "tekrar", "tüm", "hep"}
-YANKI_KISA_OZEL = {"Biz", "Bizler", "Kaptan", "O'"}
 
 ZH_KONTROL_ISTEM = """# Gizemlerin Efendisi — Okuma Sonrası Çince Gerçeklik Kontrolü
 
@@ -141,75 +133,15 @@ def zh_kontrol_istemi() -> str:
 
 # ------------------------------------------------------------------ yanki + kirpilmis sablon
 
-def _yanki_ifadeleri(giris: dict) -> tuple[list[str], list[str]]:
-    """(kucuk-harf genel ifadeler, buyuk/kucuk duyarli kisa ozel ifadeler)."""
-    kaynak = (giris.get("donmus") or "") + " " + (giris.get("kurulum") or "")
-    genel, ozel = [], []
-    for m in YANKI_ALINTI.finditer(kaynak):
-        parca = next(x for x in m.groups() if x is not None)
-        for alt in re.split(r"\.\.\.|…|/|;", parca):
-            temiz = alt.strip(" .,;:!?()[]—–-")
-            if not temiz:
-                continue
-            if temiz in YANKI_KISA_OZEL:
-                ozel.append(temiz)
-                continue
-            kucuk = tr_kucult(temiz)
-            if kucuk in YANKI_DURAK or len(kucuk) < 5:
-                continue
-            genel.append(kucuk)
-    return list(dict.fromkeys(genel)), list(dict.fromkeys(ozel))
+YANKI_NOTU = ("> Not (betik): Çok bölümlü dondurulmuş ifadeler, jestler ve yankılar. "
+              "Buradaki dondurulmuş sözcükleri, tekrarları, hareketleri ve biçimleri değiştirme; "
+              "1.5/1.6/1.9 bulgusu yapma.")
 
 
-def yanki_secimi_akilli(no: int, girisler: dict, bolum_metni: str, ek: tuple = ()) -> list[int]:
-    """Bolume uyan Yanki girisleri:
-    1) Kurulum, Odeme veya Donmus alaninda bolum numarasi gecenler + elle ekler.
-    2) Surekli ('ileride'/'her'/'boyunca') girislerden, kurulumu <= no olup
-       Donmus ifadelerinden biri bolum metninde gecenler.
-    """
-    secilen = set()
-    for n, g in girisler.items():
-        nolar = (S.bolum_numaralari(g.get("kurulum", ""))
-                 | S.bolum_numaralari(g.get("odeme", ""))
-                 | S.bolum_numaralari(g.get("donmus", "")))
-        if no in nolar:
-            secilen.add(n)
-    secilen |= {n for n in ek if n in girisler}
-
-    govde = S.front_matter_ayir(bolum_metni)
-    govde_k = tr_kucult(govde)
-    for n, g in girisler.items():
-        if n in secilen:
-            continue
-        if not YANKI_SUREKLI.search(f"{g.get('odeme', '')} {g.get('kurulum', '')}"):
-            continue
-        kurulum_nolar = S.bolum_numaralari(g.get("kurulum", ""))
-        if kurulum_nolar and min(kurulum_nolar) > no:
-            continue
-        genel, ozel = _yanki_ifadeleri(g)
-        eslesti = any(re.search(r"(?<!\w)" + re.escape(p), govde_k) for p in genel)
-        if not eslesti:
-            eslesti = any(re.search(r"(?<!\w)" + re.escape(p), govde) for p in ozel)
-        if eslesti:
-            secilen.add(n)
-    return sorted(secilen)
-
-
-def yanki_blogu_akilli(no: int, bolum_metni: str, ek: tuple = ()) -> str:
-    if not S.YANKI.exists():
-        return ""
-    girisler = S.yanki_girisleri(S.YANKI.read_text(encoding="utf-8"))
-    secilen = yanki_secimi_akilli(no, girisler, bolum_metni, ek)
-    if not secilen:
-        return ""
-    return (
-        "<yanki_defteri>\n"
-        "> Not (betik): Çok bölümlü dondurulmuş ifadeler, jestler ve yankılar. "
-        "Buradaki dondurulmuş sözcükleri, tekrarları, hareketleri ve biçimleri değiştirme; "
-        "1.5/1.6/1.9 bulgusu yapma.\n\n"
-        + "\n\n".join(girisler[n]["blok"] for n in secilen)
-        + "\n</yanki_defteri>\n\n"
-    )
+def yanki_blogu_akilli(no: int, ek: tuple = ()) -> str:
+    """<yanki_defteri>: secim sablon ve sadakatle ayni (yanki.bolum_secimi)."""
+    blok = S.yanki_blogu(no, ek, YANKI_NOTU)
+    return blok + "\n\n" if blok else ""
 
 
 def _tablo_tr_terimleri(bolum_metni: str) -> list[str]:
@@ -715,7 +647,7 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
     klasor.mkdir(parents=True, exist_ok=True)
     bolum_metni = b.dosya.read_text(encoding="utf-8")
 
-    yanki = yanki_blogu_akilli(no, bolum_metni)
+    yanki = yanki_blogu_akilli(no)
     sablon = sablon_blogu_okuma(b, bolum_metni, tam_sablon=a.tam_sablon)
     girdi = klasor / "girdi.md"
     cikti = klasor / "cikti.md"

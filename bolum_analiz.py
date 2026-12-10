@@ -23,7 +23,7 @@ def main(argv=None) -> int:
     )
     hata = False
     for sira, (baslik, calistir, arg, ek) in enumerate(adimlar, 2):
-        print(f"[{sira}/8] {baslik}", flush=True)
+        print(f"[{sira}/9] {baslik}", flush=True)
         try:
             if calistir(arg, **ek):
                 print(f"  HATA: {baslik}", file=sys.stderr)
