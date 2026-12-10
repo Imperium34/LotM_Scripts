@@ -249,7 +249,7 @@ def _aynen_ac(trler, enler) -> set:
     return out - {""}
 
 
-_ZH = re.compile(r"[\u3400-\u9fff][\u3400-\u9fff·・]*")
+_ZH = re.compile(r"(?:[A-Za-z0-9]*[\u3400-\u9fff][\u3400-\u9fff·・]*)+[A-Za-z0-9]*")
 
 
 def zh_hucre(hucre: str) -> list:

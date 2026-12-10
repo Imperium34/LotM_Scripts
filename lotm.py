@@ -1664,7 +1664,7 @@ _KELIME_MADDE = re.compile(r"^\s*-\s*\*\*([^*]+(?:\*\*\s*[/,]\s*\*\*[^*]+)*)\*\*
 _MD_BASLIK = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _CJK = re.compile(r"[\u3400-\u9fff]+")
 # Ad ayiricisi (·, ・) yalnizca iki CJK harfinin ARASINDAYSA korunur.
-_ZH_AD = re.compile(r"[\u3400-\u9fff](?:[\u3400-\u9fff·・]*[\u3400-\u9fff])?")
+_ZH_AD = re.compile(r"(?:[A-Za-z0-9]*[\u3400-\u9fff](?:[\u3400-\u9fff·・]*[\u3400-\u9fff])?)+[A-Za-z0-9]*")
 _TR_OZEL = re.compile(r"[çğıöşüÇĞİÖŞÜâîûÂÎÛ]")
 _PARANTEZ_BLOK = re.compile(r"\(([^()]*)\)")
 KELIME_KATEGORI = "words.md"

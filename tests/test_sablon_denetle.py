@@ -292,3 +292,13 @@ def test_kurulum_yapisi_tam_bolum_ister():
     assert SD.yapi_denetle(tamam, 111)
     assert SD.yapi_denetle(tamam.split("## E.")[0], 110)
     assert SD.yapi_denetle(tamam.rsplit("Bu bölümün notu.", 1)[0], 110)
+
+
+def test_zh_anahtari_latin_harfi_korur():
+    """A先生 / Z先生 ayni '先生' anahtarina cokmez (Bay Z, A Bey cakismasi)."""
+    assert SD.zh_hucre("A先生") == ["A先生"]
+    assert SD.zh_hucre("尊敬的Z先生") == ["尊敬的Z先生"]
+    assert SD.zh_hucre("黑桃K") == ["黑桃K"]
+    assert SD.zh_hucre("Moon flower (深眠花)") == ["深眠花"]
+    assert lotm._ZH_AD.findall("Z先生") == ["Z先生"]
+    assert "".join(lotm._ZH_AD.findall("“邪教”组织BOSS")) == "邪教组织BOSS"
