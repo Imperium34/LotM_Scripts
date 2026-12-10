@@ -94,6 +94,8 @@
 #      ./calistir.sh okundu [N|A-B ...] [--geri]
 #                             elle okunan bölümleri işaretle; kaldığın yer ve
 #                             yayımı yaklaşan okunmamış bölümler (bkz. okundu.py)
+#      ./calistir.sh bildirim-dene  LOTM_NTFY_TOPIC ayarliysa telefona deneme
+#                             bildirimi gonderir (bkz. asagida BILDIRIM)
 #      ./calistir.sh kiyas    gercek korpusta ~30 salt-okunur komutun ciktisini
 #                             tabanla bayt bayt karsilastirir: betikleri degistirmeden
 #                             ONCE --taban-yaz, sonra kiyas (bkz. kiyas.py)
@@ -118,6 +120,14 @@
 #  normalde 0'dır. --kati, --otomatik veya LOTM_HEPSI_KATI=1 ile HATA varsa
 #  çıkış 1 olur. LOTM_TEST_ATLA=1 test adimini pytest calistirmadan ATLANDI yapar
 #  (testlerin kendisi zinciri calistirirken ozyineleme olmasin diye).
+#
+#  BILDIRIM: LOTM_NTFY_TOPIC ayarliysa once, sablon, duzelt, cevir, sonra,
+#  okuma, tanitim ve hepsi --otomatik bitince (ya da coktugunde) ntfy ile
+#  telefona komut, bolum, cikis kodu ve sure gider (bildirim.py). Ayarli
+#  degilse hicbir sey gonderilmez ve komut eskisi gibi exec ile calisir.
+#  LOTM_NTFY_KOMUTLAR listeyi, LOTM_NTFY_MIN_SURE (sn, varsayilan 30) kisa
+#  basarili calismalarin sessiz kalma esigini degistirir. Gonderim hatasi
+#  cikis kodunu degistirmez.
 #
 #  LOTM_KOK ayarliysa ona uyar; yoksa betigin konumundan turetir.
 #  Eskiden yalnizca ikincisi vardi, yani lotm.py LOTM_KOK'a bakarken bu
@@ -887,6 +897,7 @@ Bölüm ve çeviri
   ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
   ./calistir.sh okundu [N|A-B ...] [--geri]             Elle okunan bölümleri işaretle, kaldığın yer
   ./calistir.sh kullanim                 Model abonelik kotaları
+  ./calistir.sh bildirim-dene            Telefona deneme bildirimi (LOTM_NTFY_TOPIC)
 
 Tanıtım
   ./calistir.sh tanitim fikir [--bolum A-B] [--terim TERİM] [--konu KONU] [--dizi DİZİ]
@@ -900,8 +911,30 @@ Tanıtım
 
 --kuru rapor üretir ve kaynak dosyalarına yazmayı atlar.
 --kati denetim adımı çalışamadığında çıkış 1 verir. --otomatik kipi zaten katıdır.
+LOTM_NTFY_TOPIC ayarlıysa uzun komutlar (once, sablon, cevir, sonra, okuma, duzelt,
+tanitim, hepsi --otomatik) bitince telefona ntfy bildirimi gider.
 Bir komutun seçenekleri için: ./calistir.sh komut --help
 EOF
+}
+
+# BILDIRIM (bkz. bildirim.py): konu ayarli ve komut listedeyse exec yerine alt
+# surec olarak calistirir, bitince bildirir ve alt surecin cikis koduyla cikar.
+# Ctrl-C: ':' tuzagi bash'i ayakta tutar (alt surec SIGINT'i varsayilan haliyle
+# alir); 130 "durduruldu" olarak bildirilir. Python betigi stdin'i (tty)
+# devralir, yani e/H sorulari eskisi gibi calisir.
+BILDIRIMLI_KOMUTLAR=" ${LOTM_NTFY_KOMUTLAR:-once sablon duzelt cevir sonra okuma tanitim hepsi} "
+KOMUT_ARGUMANLARI=()
+bildirimli_calistir() {
+  if [[ -z "${LOTM_NTFY_TOPIC:-}" || "$BILDIRIMLI_KOMUTLAR" != *" $komut "* ]]; then
+    exec "$@"
+  fi
+  local bas=$SECONDS kod=0
+  trap ':' INT
+  "$@" || kod=$?
+  trap - INT
+  python3 -B "$TOOLS/bildirim.py" bitti "$komut" "$kod" "$((SECONDS - bas))" \
+    ${KOMUT_ARGUMANLARI[@]+"${KOMUT_ARGUMANLARI[@]}"} || true
+  exit "$kod"
 }
 
 kullanim_hatasi() {
@@ -912,6 +945,7 @@ kullanim_hatasi() {
 
 komut="${1-hepsi}"
 if (($#)); then shift; fi
+KOMUT_ARGUMANLARI=("$@")
 
 # Python komutları kendi seçeneklerini ve çalışma yollarını denetler.
 case "$komut" in
@@ -920,7 +954,8 @@ case "$komut" in
   telefon) exec python3 -B "$TOOLS/telefon_okur.py" "$@" ;;
   okundu) exec python3 "$TOOLS/okundu.py" "$@" ;;
   kullanim) exec python3 -B "$TOOLS/kullanim.py" "$@" ;;
-  once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) exec python3 "$TOOLS/$komut.py" "$@" ;;
+  once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) bildirimli_calistir python3 "$TOOLS/$komut.py" "$@" ;;
+  bildirim-dene) exec python3 -B "$TOOLS/bildirim.py" dene ;;
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
   sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
   yanki) exec python3 "$TOOLS/yanki.py" "$@" ;;
@@ -931,7 +966,7 @@ case "$komut" in
   hepsi)
     for secenek in "$@"; do
       if [[ "$secenek" == --otomatik ]]; then
-        exec python3 "$TOOLS/zincir_oku.py" "$@"
+        bildirimli_calistir python3 "$TOOLS/zincir_oku.py" "$@"
       fi
     done
     for secenek in "$@"; do

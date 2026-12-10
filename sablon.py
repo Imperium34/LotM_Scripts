@@ -128,6 +128,10 @@ def tarot_uyarisi(klasor: Path, motor: str, model: str | None, gec: bool) -> boo
     print(f"UYARI: bu bolum Tarot toplantisi olabilir ({ozet}).", flush=True)
     print("  Agir bolum: --motor claude ya da --model gemini-4-carbon-high dusunulebilir.", flush=True)
     if sys.stdin.isatty():
+        # 8 Ara: telefondan (Termius + tmux) baslatilinca soru beklerken haber ver.
+        import bildirim  # noqa: PLC0415 -- LOTM_NTFY_TOPIC yoksa hicbir sey gondermez
+        bildirim.girdi_bekliyor("sablon " + (re.findall(r"\d+", klasor.name) or ["?"])[0],
+                                f"Tarot toplantısı olabilir ({ozet}). Neon ile devam edilsin mi? [e/H]")
         try:
             cevap = input("  Yine de Neon ile devam edilsin mi? [e/H] ").strip().lower()
         except EOFError:
