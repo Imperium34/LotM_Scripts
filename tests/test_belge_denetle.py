@@ -50,6 +50,29 @@ def test_yalniz_ornekte_aranir(tmp_path):
     assert all(a == "uyari" and "22." in m for a, _n, m in b)
 
 
+def test_gecis_alintinin_kendi_bolum_atfina_bakar(tmp_path):
+    metin = (
+        '**Ayar:** _"Eski ritüeli okudu."_ (21 ¶7, yayımlanmış); '
+        '_"O ritüeli bitirdik."_ (22 ¶1, son metin)\n'
+        '**Ayar:** _"Eski ritüeli okudu."_ (20–21)\n'
+        '**Ayar:** _"Eski ritüeli okudu."_ (21–22)\n'
+        '**Ayar:** _"Eski ritüeli okudu."_; _"Ayin başladı."_ (20)\n'
+        '**Ayar:** _"Eski ritüeli okudu."_ (21, 23)\n'
+        '**Ayar:** _"Eski ritüeli okudu."_ (21 ¶1, 23 ¶4)\n'
+    )
+    bulgular = BD.ornek_denetle("Side.md", metin, _kurallar(tmp_path), klein_mi=False)
+    assert [no for _, no, _ in bulgular] == [1, 3, 4, 5, 6]
+    assert "22. bölümden itibaren" in bulgular[0][2]
+    assert all("veya sonrasına aitse" in mesaj for _, _, mesaj in bulgular[1:])
+
+
+def test_ornek_satirinda_alinti_disindaki_metin_de_denetlenir(tmp_path):
+    metin = '- **Örnek:** O ritüeli anlattı. _"Bu ritüeli kitapta okudum."_ (20 ¶7)\n'
+    bulgular = BD.ornek_denetle("Side.md", metin, _kurallar(tmp_path), klein_mi=False)
+    assert len(bulgular) == 1
+    assert "veya sonrasına aitse" in bulgular[0][2]
+
+
 def test_tamamdir_yalniz_klein(tmp_path):
     metin = '- **Örnek:** _"Tamamdır!" diye bağırdı._\n'
     assert BD.ornek_denetle("Klein.md", metin, [], klein_mi=True) == []

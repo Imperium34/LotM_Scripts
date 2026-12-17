@@ -175,14 +175,22 @@ def yan_karakterler(no: int, metin: str, esik: int = 2) -> list:
         return []
     out = []
     for baslik, gov in bolumle(YAN.read_text(encoding="utf-8"), "###"):
-        n = gecis_sayisi(anahtarlar(baslik), metin)
+        bas_gov = re.split(r"^## |^#{4,5} ", gov, maxsplit=1, flags=re.M)[0]
+        eslesme = re.search(r"^\*\*Eşleşme:\*\* (.+)$", bas_gov, re.M)
+        if eslesme:
+            anahtar = [ad.strip() for ad in eslesme.group(1).split("/") if ad.strip()]
+            gov = gov.split("\n## ", 1)[0]
+        else:
+            anahtar = anahtarlar(baslik)
+        n = gecis_sayisi(anahtar, metin)
         if n < esik:
             continue
-        bas_gov = re.split(r"^#{4,5} ", gov, maxsplit=1, flags=re.M)[0]
         tarz = (re.search(r"^\*\*Tarz:\*\*\s*(.*)$", bas_gov, re.M) or [None, ""])[1]
         asama = [s.strip("- ").strip() for s in re.findall(r"^- \*\*Aşama.*$", bas_gov, re.M)
                  if kapsar(s.split("—", 1)[-1].split(":")[0], no)]
         uygun = [g for g in girisler(gov) if kapsar(g["kapsam"], no) is not False]
+        if eslesme and not uygun:
+            continue
         out.append((baslik.split("`")[0].strip(), n, tarz, asama, uygun))
     return sorted(out, key=lambda x: -x[1])
 
@@ -212,7 +220,7 @@ def klein_asamalari(metin: str) -> dict:
     return out
 
 
-MASKE_ANAHTAR = {"Soytarı": ["Soytarı"], "Dünya": ["Dünya Beyefendi", "The World"],
+MASKE_ANAHTAR = {"Soytarı": ["Soytarı", "Fool"], "Dünya": ["Dünya Beyefendi", "The World"],
                  "Sherlock Moriarty": ["Sherlock"], "Gehrman Sparrow": ["Gehrman"],
                  "Dwayne Dantès": ["Dwayne", "Dantès", "Dantes"], "Merlin Hermes": ["Merlin"]}
 

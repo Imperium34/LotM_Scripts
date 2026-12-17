@@ -13,8 +13,9 @@ Uc denetim:
   1. ORNEKLERDE ESKI KELIME. sozluk.yml'de gecis bolumu olan terimlerin
      eski karsiliklari (ritüel, mistisizm; bkz. lotm.gecis_bolumu)
      yalnizca ornek metninde aranir: _"…"_ alintilari ve "- **Örnek"
-     satirlari. Kural metni bu kelimeleri bilerek anar; orada aranmaz.
-     Uyaridir: ornegin hangi bolume ait oldugu dosyadan bilinemez.
+     satirlari. Kural metni bu kelimeleri bilerek anar.
+     Alintinin hemen ardindaki bolum atfi varsa gecis onunla karsilastirilir.
+     Bolumu belirsiz ornekler icin kosullu uyari verilir.
 
      Eskiden gecisler lint-kurallari.yml'den (kesin_gecis + ogrenme_bolumu)
      okunuyordu. O anahtarlar kaldirilinca bu denetim HATASIZ ve SESSIZCE
@@ -56,6 +57,11 @@ KLEIN_OZEL = ["tamamdır"]          # yalnizca Klein'in agzinda
 DENETLENMEDI = "ZH denetlenmedi"
 _ORNEK_SATIR = re.compile(r"^\s*[-*]\s*\*\*Örnek")
 _ALINTI = re.compile(r'_"(.+?)"_')
+_BOLUM_ATFI = re.compile(
+    r"\s*\(([1-9]\d{0,3})(?:\s*[–-]\s*([1-9]\d{0,3}))?"
+    r"(?:\s*¶\s*\d+(?:\s*[–-]\s*¶?\s*\d+)?)?"
+    r"(?:\s*[,;]\s*[^\W\d_][^)]*)?\s*\)"
+)
 # Kimlikler bir bolum harfi tasir: K (Kurallar), M (Muhatap Ekseni),
 # A (Asamalar), T (tikler); maskeler kendi kodunu tasir (SOY, DUN, SHE, GEH, DWA, MER).
 # Harf, ayni numaranin iki bolumde cakismasini onler.
@@ -83,26 +89,41 @@ def gecis_kurallari(sozluk) -> list:
 
 
 def ornek_parcalari(metin: str):
-    """(satir_no, ornek_metni) -- alintilar ve Örnek satirlari."""
+    """(satir_no, ornek_metni, bolum_araligi veya None)."""
     for no, satir in enumerate(metin.split("\n"), 1):
-        if _ORNEK_SATIR.match(satir):
-            yield no, satir
-            continue
+        ornek_satiri = _ORNEK_SATIR.match(satir)
+        son = 0
         for m in _ALINTI.finditer(satir):
-            yield no, m.group(1)
+            if ornek_satiri and son < m.start():
+                yield no, satir[son:m.start()], None
+            atif = _BOLUM_ATFI.match(satir, m.end())
+            aralik = None
+            son = m.end()
+            if atif:
+                ilk = int(atif[1])
+                son_bolum = int(atif[2] or atif[1])
+                if ilk <= son_bolum:
+                    aralik = (ilk, son_bolum)
+                    son = atif.end()
+            yield no, m.group(1), aralik
+        if ornek_satiri and son < len(satir):
+            yield no, satir[son:], None
 
 
 def ornek_denetle(ad: str, metin: str, kurallar: list, klein_mi: bool) -> list:
     """[(agirlik, satir, mesaj)]"""
     bulgu = []
     ozel = [] if klein_mi else [(w, re.compile(r"(?<![^\W_])" + tr_desen(w))) for w in KLEIN_OZEL]
-    for no, parca in ornek_parcalari(metin):
+    for no, parca, aralik in ornek_parcalari(metin):
         for kavram, bolum, dogru, eskiler in kurallar:
+            if aralik and aralik[1] < bolum:
+                continue
+            zaman = (f"{bolum}. bölümden itibaren" if aralik and aralik[0] >= bolum
+                     else f"sahne {bolum}. bölüm veya sonrasına aitse")
             for d in eskiler:
                 for m in d.finditer(parca):
                     bulgu.append(("uyari", no,
-                                  f"örnekte “{m.group()}” [{kavram}]: sahne {bolum}. bölümden "
-                                  f"sonraysa “{dogru}” olmalı"))
+                                  f"örnekte “{m.group()}” [{kavram}]: {zaman} “{dogru}” olmalı"))
         for kelime, d in ozel:
             for m in d.finditer(parca):
                 bulgu.append(("hata", no, f"örnekte “{m.group()}”: yalnızca Klein kullanır "

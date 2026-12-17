@@ -36,6 +36,45 @@ def test_girisler():
     assert g[0]["yapma"] == "Üç nokta serpiştirme."
 
 
+def test_toplu_harita_tam_anahtarla_ve_kapsaminda_secilir(tmp_path, monkeypatch):
+    yan = tmp_path / "Side_Character_Maps.md"
+    yan.write_text(
+        "## 12. İlahların Metruk Diyarı\n"
+        "### Gümüş Şehir Ahalisi (Toplu Harita)\n"
+        "**Eşleşme:** Gümüş Şehir / City of Silver\n\n"
+        "##### GSA1.2 — Ölüler Evi'ndeki yaşlı adam\n"
+        "**Kapsam:** 137 · Derrick\n**Yap:** Üçlü hükmü sırayla ver.\n\n"
+        "## Sonraki bölüm\n"
+        "##### ORN1.1 — Öteki kural\n"
+        "**Kapsam:** Tüm görünümleri\n**Yap:** Öteki kural.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(H, "YAN", yan)
+
+    for ad in ("Gümüş Şehir", "City of Silver"):
+        [(baslik, sayi, _tarz, _asamalar, kurallar)] = H.yan_karakterler(137, f"{ad}. {ad}.")
+        assert baslik == "Gümüş Şehir Ahalisi (Toplu Harita)"
+        assert sayi == 2
+        assert [k["kod"] for k in kurallar] == ["GSA1.2"]
+    assert not H.yan_karakterler(137, "Silver Knight. Silver Knight.")
+    assert not H.yan_karakterler(138, "City of Silver. City of Silver.")
+
+
+def test_soytari_maskesi_ingilizce_kaynakta_secilir(tmp_path, monkeypatch):
+    klein = tmp_path / "Klein.md"
+    klein.write_text(
+        "### Klein'ın Maskeleri\n\n"
+        "### Soytarı\n"
+        "##### SOY1.2 — Ağırlıksız Biz\n"
+        "**Kapsam:** 6–1388 · replik\n**Yap:** Tek muhataba siz der.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(H, "KLEIN", klein)
+    _, _, [(ad, kurallar)] = H.klein(137, "The Fool nodded. He addressed Mr. Fool.")
+    assert ad == "Soytarı"
+    assert [k["kod"] for k in kurallar] == ["SOY1.2"]
+
+
 def test_varsayilan_sicil(tmp_path, monkeypatch):
     yan = tmp_path / "Side_Character_Maps.md"
     yan.write_text("# Baslik\n\n**Varsayılan sicil:** Sade modern değildir.\n\n## 3. Bolum\n\n"
