@@ -98,8 +98,9 @@ def test_dort_adim_anlatiyla_bolunse_de_birlikte_denetlenir():
     aralar = ["他走了一步"] * 4
     assert len(list(D.gecisleri_bul(efsun, [kaynak[0], *aralar, kaynak[2]]))) == 2
     anilis, = D.gecisleri_bul(efsun, ["福生玄黄天尊的纯鲁恩语音译"])
-    assert D.sirali_mi(tr[-1] + "'nin", anilis.satirlar)
-    assert not D.sirali_mi(" ".join([*tr[:-1], tr[-1] + "'nin"]), gecis.satirlar)
+    assert D.sirali_mi(tr[-1] + "nin", anilis.satirlar)
+    assert not D.sirali_mi(tr[-1] + "'nin", anilis.satirlar)
+    assert not D.sirali_mi(" ".join([*tr[:-1], tr[-1] + "nin"]), gecis.satirlar)
 
 
 def test_tarot_cevabi_baska_muhataba_soylenince_atlanir():
