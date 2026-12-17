@@ -111,12 +111,12 @@ CODEX_MODEL = os.environ.get("LOTM_CODEX_MODEL", "")  # bos: codex'in varsayilan
 # antigravity; cift sadakatte ikinci okuyucu (sadakat2) codex. Secilen CLI
 # yoksa claude'a duser.
 VARSAYILAN_MOTOR = {
-    "okuma": "antigravity",
+    "okuma": "claude",
     "okuma2": "codex",
     "donem": "codex",
-    "sadakat": "antigravity",
+    "sadakat": "claude",
     "sadakat2": "codex",
-    "zh": "antigravity",
+    "zh": "claude",
     "duzeltme": "codex",
     "triyaj": "claude",
     "birlestir": "claude",
