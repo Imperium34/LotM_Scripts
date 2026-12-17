@@ -691,7 +691,13 @@ def paragraf_kurallari(p: Paragraf, dosya: str, kod_adlari) -> list:
         ekle("B08", HATA, "ilah zamiri tırnak içinde; tırnaksız büyük O", m.start())
 
     # B09
-    for m in re.finditer(r"\b\d+\.\s*(?:Mertebe|Derece)", t):
+    for m in re.finditer(r"\b\d+\.(\s*)(?:Mertebe|Derece)", t):
+        # Satır başında "8. Mertebe 4" gibi bir ifade, numaralı liste maddesidir.
+        if m[1] and re.match(r"[ \t]+\d+\b", t[m.end():]) and any(
+            t[bas:m.start()] in ("", "'", '"')
+            for _, _, bas, _ in p.parcalar if bas <= m.start()
+        ):
+            continue
         ekle(
             "B09",
             HATA,

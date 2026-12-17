@@ -52,6 +52,13 @@ def test_mektup_hitabi_virgulle_kapanabilir(tmp_path):
     assert "B03" in _hatalar(tmp_path, '"Ne var ki,"\n')
 
 
+def test_b09_numarali_liste_gecerli_mertebe_bicimini_kabul_eder(tmp_path):
+    govde = "'7. Işık Rahibi iksiri formülü.'\n'8. Mertebe 4 Karanlıksız iksiri formülü.'\n"
+    assert "B09" not in _hatalar(tmp_path, govde)
+    assert "B09" in _hatalar(tmp_path, "'9. Mertebe'ye ulaştı.'\n")
+    assert "B09" in _hatalar(tmp_path, "Klein 9. Mertebe'ye ulaştı.\n")
+
+
 def test_k03_tarih_ve_kapi_numarasi_sayilmaz():
     import bicim_denetle as B
     assert B._RAKAM_TARIH_SONRA.match(" Mayıs. Azik Bey")
