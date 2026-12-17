@@ -594,14 +594,38 @@ _IYELIK = rf"(?:s?[{_H}]|[{_H}]?m|[{_H}]?n|[{_H}]?m[{_H}]z|[{_H}]?n[{_H}]z)"
 _HAL = rf"(?:y?[{_H}]|y?[ae]|n?[dt][ae]n?|n?[{_H}]n|y?l[ae]|n[{_H}]|n[ae])"
 _EKFIIL = rf"(?:[dt][{_H}]r|y?s[{_H}]n|y?[{_H}]m|y?d[{_H}]|y?s[ae]|[dt][{_H}]rl[ae]r)"
 CEKIM_EKI = re.compile(rf"^{_IYELIK}?{_HAL}?(?:ki|kü)?{_EKFIIL}?$")
-_CUMLE_BASI = re.compile(r"(?:^|[.!?…:]\s*[\"“«'*_]*|[\"“«]\s*|\n\s*[-*>]?\s*)$")
-_ONCEKI_BUYUK = re.compile(rf"[A-ZÇĞİÖŞÜÂÎÛ][{TR_HARF}'{KIVRIK}]*\s+$")
+# Bileşik adın son sözcüğüne gelen ek: iyelikli bileşikte kaynaştırmalı
+# (Hâkimi-nin), iyeliksizde düz (Kale-ye). İkisi de ek-fiil alabilir.
+_BILESIK_EKI = re.compile(rf"^(?:n?{_HAL}|n?d[ae]ki|y?l[ae])?(?:ki|kü)?{_EKFIIL}?$")
+_IYELIK3 = re.compile(rf"^s?[{_H}]")
+# Cümle başı: satır başı, nokta/ünlem/soru/üç nokta/iki nokta ya da açılan
+# tırnak; ardından tırnak, boşluk ve italik/kalın işaretleri karışık gelebilir
+# ('." _Kehanetimin' iç sesin ilk sözcüğüdür).
+_CUMLE_BASI = re.compile(r"(?:^|[.!?…:]|[\"“«]|\n\s*[-*>]?)[\s\"“”«»'*_]*$")
+_ONCEKI_SOZCUK = re.compile(rf"([{TR_HARF}'{KIVRIK}-]+)[ \t]+$")
+# Sol sınır: harf ya da "harf + kesme" (Klein'ın) gelmemeli; tek tırnak
+# açılışı ('Kâhin Yolu'nun) sınırdır.
+_SOL = rf"(?<![{TR_HARF}])(?<![{TR_HARF}]['{KIVRIK}])"
+# Büyük harfli olsa da bileşik kurmayan, ardından gelen terimi niteleyen
+# sözcükler ("Bu Ayini", "Bu Mertebedeki").
+_NITELEYICI = {"Bu", "Şu", "O", "Bir", "Her", "Hiçbir", "Onun", "Bunun", "Şunun",
+               "Benim", "Senin", "Bizim", "Sizin", "Onların", "Kendi", "Hangi", "Ne",
+               "Bütün", "Tüm", "Aynı", "Diğer", "Öteki", "Başka", "Bizzat", "Asıl"}
 _KOK_ONBELLEK: dict = {}
+_BILESIK_ONBELLEK: dict = {}
+# Sözlükten kök olarak alınmayan tek sözcükler: çoğul ya da yapım ekli
+# girdiler (Hezeyanlar, Müneccimlik) kendi başına bir terim kökü değildir.
+_KOK_DISI = re.compile(rf"(?:l[ae]r|l[{_H}]k)$")
+# Son sözcüğü ı/i/u/ü ile biten ama iyelik taşımayan bileşikler: -cı/-ci
+# (Naaş Toplayıcı). -lı/-li sıfatları yazımdan ayrılamaz (Kara Zırhlı ama
+# Kâhin Yolu, İlahın Eli): onlar terim_kesme.iyelik_degil listesinde.
+_IYELIK_DEGIL_SON = re.compile(rf"[cç][{_H}]$")
 
 
 def kesme_kokleri(kurallar, sozluk_yolu=None) -> list[str]:
     """terim_kesme.kokler verilmişse o liste; yoksa sözlüğün tek sözcüklü,
-    büyük harfli terimleri (atla listesi hariç). Uzun kök önce."""
+    büyük harfli terimleri (çoğul/yapım ekli girdiler ve atla listesi
+    hariç). Uzun kök önce."""
     ayar = (kurallar or {}).get("terim_kesme") or {}
     if ayar.get("kokler"):
         kokler = set(ayar["kokler"])
@@ -611,6 +635,7 @@ def kesme_kokleri(kurallar, sozluk_yolu=None) -> list[str]:
             _KOK_ONBELLEK[yol] = {
                 t.tr.strip() for t in lotm.sozluk_yukle(yol).terimler
                 if t.tr and t.tr.strip()[:1].isupper() and not re.search(r"[\s/]", t.tr.strip())
+                and not _KOK_DISI.search(t.tr.strip())
             } if yol.exists() else set()
         kokler = set(_KOK_ONBELLEK[yol])
     kokler |= set(ayar.get("ekle") or [])
@@ -618,10 +643,55 @@ def kesme_kokleri(kurallar, sozluk_yolu=None) -> list[str]:
     return sorted(kokler, key=len, reverse=True)
 
 
+def bilesik_turu(ad: str, iyelik_degil=()) -> str:
+    """'cogul' (Kızıl Eldivenler), 'iyelik' (Gece Şahinleri, Fırtınalar
+    Hâkimi) ya da 'duz' (Aslî Kale, Soytarı Efendi). Çoğul ve iyelik
+    bitişli bileşiğe gelen ek kesme almaz; düz bileşiğe gelen alır."""
+    son = ad.split()[-1]
+    if re.search(r"l[ae]r$", son):
+        return "cogul"
+    if re.search(rf"[{_H}]$", son) and son not in set(iyelik_degil) \
+            and not _IYELIK_DEGIL_SON.search(son):
+        return "iyelik"
+    return "duz"
+
+
+def kesme_bilesikleri(kurallar, sozluk_yolu=None) -> dict[str, str]:
+    """{bileşik ad: tür}. Sözlüğün çok sözcüklü, her sözcüğü büyük harfli
+    terimleri ('ve' bağlacı serbest; '/' seçenekleri ayrı) + terim_kesme.
+    bilesikler. terim_kesme.kokler verilmişse sözlüğe bakılmaz (testler)."""
+    ayar = (kurallar or {}).get("terim_kesme") or {}
+    adlar = set(ayar.get("bilesikler") or [])
+    if not ayar.get("kokler"):
+        yol = Path(sozluk_yolu or lotm.SOZLUK_YOLU)
+        if yol not in _BILESIK_ONBELLEK:
+            bul = set()
+            if yol.exists():
+                for t in lotm.sozluk_yukle(yol).terimler:
+                    for s in (t.tr or "").split("/"):
+                        s = s.strip()
+                        sozcukler = s.split()
+                        if len(sozcukler) < 2 or "," in s:
+                            continue
+                        if all(w[:1].isupper() or w == "ve" for w in sozcukler):
+                            bul.add(s)
+            _BILESIK_ONBELLEK[yol] = bul
+        adlar |= _BILESIK_ONBELLEK[yol]
+    adlar -= set(ayar.get("bilesik_atla") or [])
+    degil = ayar.get("iyelik_degil") or []
+    return {a: bilesik_turu(a, degil) for a in adlar}
+
+
 def kesme_istisnalari(kurallar) -> list[str]:
     """terim_kesme.istisna: içinde geçen terim çekimine dokunulmayan hazır
     ifadeler ('sihir Ayini': bileşik adın -i'si, hâl eki değil)."""
     return [s for s in ((kurallar or {}).get("terim_kesme") or {}).get("istisna") or [] if s]
+
+
+def kesme_baslari(kurallar) -> list[str]:
+    """terim_kesme.bilesik_baslari: bir terimin ardından iyelikle bileşik
+    kuran sözcükler (Kâhin Mertebesi, Uykusuz Yolu)."""
+    return list(((kurallar or {}).get("terim_kesme") or {}).get("bilesik_baslari") or [])
 
 
 def _istisna_araliklari(metin: str, istisnalar) -> list[tuple[int, int]]:
@@ -634,37 +704,195 @@ def _istisna_araliklari(metin: str, istisnalar) -> list[tuple[int, int]]:
     return out
 
 
-def terim_kesme_eslesmeleri(metin: str, kokler, istisnalar=()) -> list[tuple[int, int, str, str]]:
-    """(bas, son, yeni, tur): tur 'eksik' (Ruhaniyetini -> Ruhaniyet'ini) ya da
-    'cogul' (Ayin'lerde -> Ayinlerde). Cümle başı ve büyük harfli bir sözcüğün
-    ardı (bileşik ad: 'Ayin Kehaneti') atlanır: oradaki büyük harf terimi
-    kanıtlamaz, eki de bileşiğe ait olabilir."""
-    if not kokler:
-        return []
-    desen = re.compile(
-        rf"(?<![{TR_HARF}'{KIVRIK}])({'|'.join(map(re.escape, kokler))})(['{KIVRIK}]?)([{TR_HARF}]+)"
-    )
-    out = []
+_TIRNAK_AC = "'\u2018"
+_TIRNAK_KAPA = "'\u2019"
+_TIRNAK_HEPSI = "'\u2018\u2019"
+_HARF_RE = re.compile(rf"[{TR_HARF}]")
+_KELIME_RE = re.compile(rf"[{TR_HARF}0-9]")
+
+
+def _acilis_tirnagi_mi(metin: str, pos: int) -> bool:
+    c = metin[pos]
+    if c == "\u2018":
+        return True
+    if c != DUZ:
+        return False
+    if pos > 0:
+        once = metin[pos - 1]
+        if once in ")\">`’'" or _KELIME_RE.match(once):
+            return False
+        if once in "*_" and pos > 1 and _KELIME_RE.match(metin[pos - 2]):
+            return False
+    return pos + 1 < len(metin) and not metin[pos + 1].isspace() and metin[pos + 1] != DUZ
+
+
+def _kapanis_tirnagi_mi(metin: str, pos: int) -> bool:
+    """Ardında harf olmayan kesin kapanış tırnağı ('Denizci' gibi)."""
+    if metin[pos] not in _TIRNAK_KAPA:
+        return False
+    if pos == 0 or metin[pos - 1].isspace():
+        return False
+    return pos + 1 >= len(metin) or not _HARF_RE.match(metin[pos + 1])
+
+
+def _tirnak_kapanisi_mi(metin: str, bas: int, kesme_pos: int) -> bool:
+    """kesme_pos'taki tek tırnak, bas'tan önce açılmış bir tek tırnağın
+    kapanışı mı ('Demir Çağı'nın gibi)? Öyleyse kesme olarak silinmemeli."""
+    satir_bas = metin.rfind("\n", 0, bas) + 1
+    satir_son = metin.find("\n", kesme_pos)
+    if satir_son < 0:
+        satir_son = len(metin)
+    acik = False
+    i = bas - 1
+    while i >= satir_bas:
+        c = metin[i]
+        if c in _TIRNAK_HEPSI:
+            acik = _acilis_tirnagi_mi(metin, i)
+            break
+        if c in '.!?…;"':
+            break
+        i -= 1
+    if not acik:
+        return False
+    j = kesme_pos + 1
+    while j < satir_son:
+        c = metin[j]
+        if c in _TIRNAK_HEPSI:
+            if _acilis_tirnagi_mi(metin, j):
+                return True
+            if _kapanis_tirnagi_mi(metin, j):
+                return False
+        j += 1
+    return True
+
+
+def _kesmeler(metin: str, bas: int, son: int) -> list[tuple[int, int, str, str]]:
+    return [(i, i + 1, "", "") for i in range(bas, son) if metin[i] in (DUZ, KIVRIK)]
+
+
+def _bilesik_eslesmeleri(metin, bilesikler, kokler, baslar, korunan):
+    """(onergeler, maskeler). Sözlük bileşikleri ve 'terim + baş' bileşikleri
+    (Kâhin Mertebe'sinin -> Kâhin Mertebesinin)."""
+    out, maske = [], []
+    if bilesikler:
+        desen = re.compile(
+            rf"{_SOL}({'|'.join(map(re.escape, sorted(bilesikler, key=len, reverse=True)))})"
+            rf"(['{KIVRIK}]?)([{TR_HARF}]*)(?:(['{KIVRIK}])([{TR_HARF}]+))?"
+        )
+        tek_iyelik = re.compile(rf"s?[{_H}]")
+        for m in desen.finditer(metin):
+            maske.append((m.start(), m.end()))
+            if any(a <= m.start() and m.end() <= b for a, b in korunan):
+                continue
+            ad, kesme, ek, kesme2, ek2 = m.groups()
+            tur = bilesikler[ad]
+            if tur != "duz":
+                if kesme and ek and _BILESIK_EKI.match(ek):
+                    if not _tirnak_kapanisi_mi(metin, m.start(), m.start(2)):
+                        out.append((m.start(2), m.end(2), "", "bilesik-" + tur))
+                continue
+            if kesme or not ek:
+                continue  # Soytarı Efendi'nin, Astral Beden'ini: doğru
+            if tek_iyelik.fullmatch(ek):
+                # Kara İmparatoru'na: iyelik bileşiğin parçası, ek kesme almaz.
+                # Tek başına 'Gümüş Şehiri' belirtme mi iyelik mi belli değil.
+                if kesme2 and _BILESIK_EKI.match(ek2):
+                    if not _tirnak_kapanisi_mi(metin, m.start(), m.start(4)):
+                        out.append((m.start(4), m.end(4), "", "bilesik-iyelik"))
+                continue
+            if re.match(rf"s?[{_H}]n[{TR_HARF}]", ek):
+                continue  # Astral Bedenini: iyelik + hâl, iki okuma da olası
+            if _BILESIK_EKI.match(ek):
+                out.append((m.end(1), m.end(1), DUZ, "bilesik-eksik"))
+    if baslar and kokler:
+        desen = re.compile(
+            rf"{_SOL}(?:{'|'.join(map(re.escape, kokler))})[ \t]+"
+            rf"({'|'.join(map(re.escape, sorted(baslar, key=len, reverse=True)))})"
+            rf"(['{KIVRIK}]?)(s?[{_H}])((?:['{KIVRIK}]?[{TR_HARF}]+)?)"
+        )
+        for m in desen.finditer(metin):
+            if any(a <= m.start(1) < b for a, b in maske):
+                continue
+            maske.append((m.start(1), m.end()))
+            if any(a <= m.start() and m.end() <= b for a, b in korunan):
+                continue
+            ek = m.group(4).lstrip(DUZ + KIVRIK)
+            if ek and not _BILESIK_EKI.match(ek):
+                continue
+            for a, b, y, _ in _kesmeler(metin, m.start(2), m.end()):
+                if not _tirnak_kapanisi_mi(metin, m.start(), a):
+                    out.append((a, b, y, "bilesik-iyelik"))
+    return out, maske
+
+
+def terim_kesme_eslesmeleri(metin: str, kokler, istisnalar=(), bilesikler=None,
+                            baslar=()) -> list[tuple[int, int, str, str]]:
+    """(bas, son, yeni, tur). tur:
+      eksik            Ruhaniyetini -> Ruhaniyet'ini
+      cogul            Ayin'lerde -> Ayinlerde, Aşkınlar'ın -> Aşkınların
+      bilesik-eksik    Aslî Kaleye -> Aslî Kale'ye (iyeliksiz bileşik)
+      bilesik-iyelik   Gece Şahinleri'nin -> Gece Şahinlerinin
+      bilesik-cogul    Kızıl Eldivenler'in -> Kızıl Eldivenlerin
+    Bileşiklerin içindeki kökler tek başına denetlenmez. Cümle başı atlanır.
+    Büyük harfli bir sözcüğün ardındaki kök, iyelikle başlayan ek alıyorsa
+    bilinmeyen bir bileşiğin parçası sayılır ve atlanır ('Uyku Tılsımı');
+    önceki sözcük niteleyiciyse ('Bu Ayini') ya da kesmeli tamlayansa
+    ('Angelica'nın Hâlesi') denetlenir. Hâl eki her zaman denetlenir."""
     korunan = _istisna_araliklari(metin, istisnalar)
+    out, maske = _bilesik_eslesmeleri(metin, bilesikler or {}, kokler, baslar, korunan)
+    if not kokler:
+        return out
+    desen = re.compile(
+        rf"{_SOL}({'|'.join(map(re.escape, kokler))})(['{KIVRIK}]?)([{TR_HARF}]+)"
+        rf"(?:(['{KIVRIK}])([{TR_HARF}]+))?"
+    )
     for m in desen.finditer(metin):
-        kok, kesme, ek = m.groups()
+        kok, kesme, ek, kesme2, ek2 = m.groups()
+        if any(a <= m.start() < b for a, b in maske):
+            continue
         if any(a <= m.start() and m.end() <= b for a, b in korunan):
             continue
         on = metin[max(0, m.start() - 40):m.start()]
-        if _CUMLE_BASI.search(on) or _ONCEKI_BUYUK.search(on):
+        if _CUMLE_BASI.search(on):
             continue
         if re.match(r"l[ae]r", ek):
-            if kesme:
+            if kesme and not _tirnak_kapanisi_mi(metin, m.start(), m.start(2)):
                 out.append((m.start(2), m.end(2), "", "cogul"))
-        elif not kesme and CEKIM_EKI.match(ek):
+            if kesme2 and not _tirnak_kapanisi_mi(metin, m.start(), m.start(4)):
+                out.append((m.start(4), m.end(4), "", "cogul"))
+            continue
+        onceki = _ONCEKI_SOZCUK.search(on)
+        sozcuk = onceki.group(1).lstrip(DUZ + KIVRIK) if onceki else ""
+        if (sozcuk[:1].isupper() and sozcuk not in _NITELEYICI
+                and not re.search(rf"[{TR_HARF}]['{KIVRIK}]", sozcuk)
+                and _IYELIK3.match(ek)):
+            continue
+        if not kesme and CEKIM_EKI.match(ek):
             out.append((m.end(1), m.end(1), DUZ, "eksik"))
     return out
 
 
+def kesme_ayarlari(kurallar, sozluk_yolu=None) -> dict:
+    """terim_kesme_eslesmeleri'nin kökler dışındaki argümanları."""
+    return {"istisnalar": kesme_istisnalari(kurallar),
+            "bilesikler": kesme_bilesikleri(kurallar, sozluk_yolu),
+            "baslar": kesme_baslari(kurallar)}
+
+
+_KESME_MESAJ = {
+    "eksik": "terime gelen hâl/iyelik eki kesmeyle ayrılır",
+    "cogul": "çoğul ekinden önce de sonra da kesme konmaz",
+    "bilesik-eksik": "bileşik ada gelen ek kesmeyle ayrılır",
+    "bilesik-iyelik": "iyelikle biten bileşik ada gelen ek kesme almaz",
+    "bilesik-cogul": "çoğulla biten bileşik ada gelen ek kesme almaz",
+}
+
+
 def denetle_terim_kesme(rapor, dosyalar, kurallar, sozluk_yolu=None):
     kokler = kesme_kokleri(kurallar, sozluk_yolu)
+    ayar = kesme_ayarlari(kurallar, sozluk_yolu)
     for ad, metin in sorted(dosyalar.items()):
-        for bas, son, yeni, tur in terim_kesme_eslesmeleri(metin, kokler, kesme_istisnalari(kurallar)):
+        for bas, son, yeni, tur in terim_kesme_eslesmeleri(metin, kokler, **ayar):
             a = bas
             while a > 0 and re.match(rf"[{TR_HARF}'{KIVRIK}]", metin[a - 1]):
                 a -= 1
@@ -673,10 +901,8 @@ def denetle_terim_kesme(rapor, dosyalar, kurallar, sozluk_yolu=None):
                 b += 1
             eski = metin[a:b]
             dogru = metin[a:bas] + yeni + metin[son:b]
-            mesaj = (f"{eski} → {dogru}: terime gelen hâl/iyelik eki kesmeyle ayrılır"
-                     if tur == "eksik" else
-                     f"{eski} → {dogru}: çoğul ekinden önce kesme konmaz")
-            rapor.ekle("terim-kesme", ad, satir_no(metin, a), eski, mesaj,
+            rapor.ekle("terim-kesme", ad, satir_no(metin, a), eski,
+                       f"{eski} → {dogru}: {_KESME_MESAJ[tur]}",
                        baglam(metin, a, b, 40), agirlik="uyari")
 
 
@@ -690,11 +916,16 @@ EK_AILELERI = [
     ("nın", "nin", "nun", "nün"),
     ("ya", "ye"),
     ("yı", "yi", "yu", "yü"),
+    # Vasıta eki (12 Ara): yönelme ekinin ünlüsünü izler (Klein'la, Audrey'yle).
+    ("la", "le"),
+    ("yla", "yle"),
 ]
 
 # Kaynastirmasiz <-> kaynastirmali es aileler: ayni hal eki. "Melissa'ın"
 # hedefini "nın" ailesinde, "Klein'nın" hedefini "ın" ailesinde bulur.
-_ES_AILE = {0: 5, 5: 0, 1: 6, 6: 1, 2: 7, 7: 2}
+_ES_AILE = {0: 5, 5: 0, 1: 6, 6: 1, 2: 7, 7: 2, 8: 9, 9: 8}
+# dogru_ekler vasıta ekini yazmaz; yönelme ekinden türetilir.
+_VASITA = {"a": "la", "e": "le", "ya": "yla", "ye": "yle"}
 
 
 def ek_hedefi(ek: str, dogrular: set) -> tuple[int, str] | None:
@@ -703,6 +934,7 @@ def ek_hedefi(ek: str, dogrular: set) -> tuple[int, str] | None:
     dogru eki kural dosyasinda tanimliysa. Once kendi ailesi, sonra es
     ailesi (kaynastirma farki) aranir. Tanimli degilse None.
     """
+    dogrular = set(dogrular) | {_VASITA[e] for e in dogrular if e in _VASITA}
     for i, aile in enumerate(EK_AILELERI):
         if ek in aile:
             for j in (i, _ES_AILE.get(i)):
@@ -713,6 +945,24 @@ def ek_hedefi(ek: str, dogrular: set) -> tuple[int, str] | None:
                     return i, sorted(h)[0]
             return None
     return None
+
+
+_TUM_EKLER = sorted({e for aile in EK_AILELERI for e in aile}, key=len, reverse=True)
+
+
+def ad_kesmesiz_eslesmeleri(metin: str, ad_ozel: str, dogrular: set):
+    """(bas, son, yeni): kuralı tanımlı ada kesmesiz gelen hâl eki
+    ('Kleinın' -> "Klein'ın"). Ek hedefe de çekilir ('Kleinin' -> "Klein'ın")."""
+    if not dogrular or ad_ozel not in metin:
+        return []
+    out = []
+    for m in re.finditer(
+        rf"(?<![{TR_HARF}]){re.escape(ad_ozel)}({'|'.join(_TUM_EKLER)})(?![{TR_HARF}'{KIVRIK}])", metin
+    ):
+        h = ek_hedefi(m.group(1), dogrular)
+        if h:
+            out.append((m.start(1), m.end(1), DUZ + h[1]))
+    return out
 
 
 def denetle_ek_uyumu(rapor, dosyalar, kurallar=None):
@@ -750,6 +1000,14 @@ def denetle_ek_uyumu(rapor, dosyalar, kurallar=None):
 
         # Tanimli ad: her ek kendi halinin dogru ekine bakar (es aile dahil).
         if dogrular:
+            for dosya, metin in sorted(dosyalar.items()):
+                for a, b, yeni in ad_kesmesiz_eslesmeleri(metin, ad_ozel, dogrular):
+                    eski = ad_ozel + metin[a:b]
+                    rapor.ekle(
+                        "ek-uyumu", dosya, satir_no(metin, a), eski,
+                        f"“{eski}” → “{ad_ozel}{yeni}”  (özel ada gelen ek kesmeyle ayrılır)",
+                        baglam(metin, a - len(ad_ozel), b), agirlik="hata",
+                    )
             sayim = {e: len(v) for e, v in bicimler.items() if ek_hedefi(e, dogrular)}
             for ek in sorted(bicimler):
                 h = ek_hedefi(ek, dogrular)
@@ -820,9 +1078,9 @@ def ek_onerisi(ad: str, gorulen: Counter) -> tuple[list, str]:
                 unlu_oy[ek.lstrip("ny")[0]] += n
             else:  # yonelme / ayrilma / bulunma: yalniz kalin-ince
                 kalin_oy["a" in ek] += n
-            if i in (0, 1, 2):
+            if i in (0, 1, 2, 8):
                 kay_oy[False] += n
-            elif i in (5, 6, 7):
+            elif i in (5, 6, 7, 9):
                 kay_oy[True] += n
             if i in (3, 4):
                 sert_oy[ek[0] == "t"] += n
@@ -1181,7 +1439,7 @@ def metin_onergeleri(metin: str, kurallar) -> list[tuple[int, int, str, str]]:
             out.append((m.start(), m.end(), _harf_tasi(m.group(), kural["yerine"]), "yasakli"))
     if ((kurallar.get("terim_kesme") or {}).get("duzelt")):
         for a, b, yeni, _tur in terim_kesme_eslesmeleri(metin, kesme_kokleri(kurallar),
-                                                           kesme_istisnalari(kurallar)):
+                                                           **kesme_ayarlari(kurallar)):
             out.append((a, b, yeni, "terim-kesme"))
     for ad_ozel, ayar in ((kurallar.get("ozel_adlar") or {}) or {}).items():
         dogrular = set((ayar or {}).get("dogru_ekler") or [])
@@ -1194,6 +1452,10 @@ def metin_onergeleri(metin: str, kurallar) -> list[tuple[int, int, str, str]]:
             h = ek_hedefi(m.group(1), dogrular)
             if h and h[1] != m.group(1):
                 out.append((m.start(1), m.end(1), h[1], "ek-uyumu"))
+    for ad_ozel, ayar in ((kurallar.get("ozel_adlar") or {}) or {}).items():
+        dogrular = set((ayar or {}).get("dogru_ekler") or [])
+        for a, b, yeni in ad_kesmesiz_eslesmeleri(metin, ad_ozel, dogrular):
+            out.append((a, b, yeni, "ek-uyumu"))
     return out
 
 
@@ -1341,7 +1603,9 @@ def main() -> int:
     # Dil denetimleri gövdeye VE başlığa bakar; ölçümler yalnızca gövdeye.
     metinler = {**dosyalar, **basliklar}
 
-    secili = set(args.sadece.split(",")) if args.sadece else set(DENETIMLER)
+    # "kesme" (düz/kıvrık karışımı) yalnız istenince: bicim_denetle B02
+    # kıvrık kesmeyi zaten düze çeviriyor.
+    secili = set(args.sadece.split(",")) if args.sadece else set(DENETIMLER) - {"kesme"}
     rapor = Rapor()
 
     if "varyant" in secili:

@@ -36,8 +36,9 @@ Seçenekler:
 | `varyant` | Aynı kavramın terk edilmiş yazımları (`Fırtına Hakimi` → `Fırtınalar Hakimi`) |
 | `yasakli` | Revize edilmiş eski tercihler (`Kukla Üstadı` → `Sır Kuklabazı`) |
 | `diyakritik` | (a) Anlam ayırıcı çiftler: `hakim` = *hâkim* mi *hakîm* mi? (b) Şapka tutarsızlığının otomatik taraması — büyük/küçük harf farkı yok sayılır, yalnızca şapka farkı raporlanır |
-| `kesme` | Düz `'` ile kıvrık `’` karışımı |
-| `ek-uyumu` | Özel adlara gelen eklerin ünlü uyumu (`Klein'ın` / `Klein'in`). Doğru ek `ozel_adlar` altında elle bildirilebilir; bildirilmezse çoğunluğa bakılır ve sonuç TAHMİN olarak işaretlenir |
+| `kesme` | Düz `'` ile kıvrık `’` karışımı. Varsayılan çalışmaz (bicim B02 kıvrığı zaten düze çevirir); `--sadece kesme` ile |
+| `ek-uyumu` | Özel adlara gelen eklerin ünlü uyumu (`Klein'ın` / `Klein'in`, vasıta eki dahil: `Klein'la`, `Audrey'yle`) ve kuralı tanımlı ada kesmesiz gelen ek (`Kleinın` → `Klein'ın`). Doğru ek `ozel_adlar` altında elle bildirilebilir; bildirilmezse çoğunluğa bakılır ve sonuç TAHMİN olarak işaretlenir |
+| `terim-kesme` | Dünya terimlerine gelen ekin kesmesi (otomatik düzeltilir). Tek sözcüklü terim: hâl/iyelik eki kesmeyle (`Ruhaniyet'ini`). Çoğul ve ardı kesmesiz (`Aşkınların`). Sözlük bileşikleri: iyelik ya da çoğulla bitiyorsa kesmesiz (`Gece Şahinlerinin`, `Kâhin Mertebesine`), değilse kesmeyle (`Aslî Kale'ye`). Ayrıntı `lint-kurallari.yml` › `terim_kesme` |
 | `anakronizm` | Dünya dışı sözcüklerin anlatıcı sesine sızması |
 | `register` | Bölüm başına arkaik sözcük yoğunluğu, iki sayaç: dönem (§4.1-A, taban) ve gotik (§4.1-B, rasyonlu); toplam hedef bandın üstündeyse uyarı |
 

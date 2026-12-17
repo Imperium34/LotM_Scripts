@@ -64,3 +64,94 @@ def test_istisna_ifadesi_korunur():
     k = {"terim_kesme": {"duzelt": True, "kokler": ["Ayin"], "istisna": ["sihir Ayini"]}}
     assert _uygula("bir sürü ilginç sihir Ayini de bilir.", k) == "bir sürü ilginç sihir Ayini de bilir."
     assert _uygula("yalnızca Ayini karıştırıp", k) == "yalnızca Ayin'i karıştırıp"
+
+
+# --- 12 Ara: bileşikler, çoğul zinciri, niteleyici, iç ses ---------------
+
+KB = {"terim_kesme": {
+    "duzelt": True,
+    "kokler": ["Mertebe", "Aşkın", "Kâhin", "Uykusuz", "Tılsım", "Hâle", "Yol", "Ayin"],
+    "bilesikler": ["Gece Şahinleri", "Fırtınalar Hâkimi", "Kızıl Eldivenler", "Aslî Kale",
+                   "Soytarı Efendi", "Kara İmparator", "Astral Beden", "Kâhin Yolu", "Ayin İlmi"],
+    "bilesik_baslari": ["Mertebe", "Yol"],
+    "iyelik_degil": ["Efendi"],
+}}
+
+
+def test_bilesik_turu():
+    assert L.bilesik_turu("Gece Şahinleri") == "iyelik"
+    assert L.bilesik_turu("Kızıl Eldivenler") == "cogul"
+    assert L.bilesik_turu("Aslî Kale") == "duz"
+    assert L.bilesik_turu("Naaş Toplayıcı") == "duz"
+    assert L.bilesik_turu("Kara Zırhlı", ["Zırhlı"]) == "duz"
+    assert L.bilesik_turu("Kâhin Yolu") == "iyelik"
+    assert L.bilesik_turu("Soytarı Efendi", ["Efendi"]) == "duz"
+
+
+def test_iyelikli_ve_cogul_bilesik_kesme_almaz():
+    assert _uygula("o Gece Şahinleri'nin üyesi", KB) == "o Gece Şahinlerinin üyesi"
+    assert _uygula("yalnız Fırtınalar Hâkimi'ne", KB) == "yalnız Fırtınalar Hâkimine"
+    assert _uygula("bütün Kızıl Eldivenler'in", KB) == "bütün Kızıl Eldivenlerin"
+    assert _uygula("Ayin İlmi'nde ustaydı", KB) == "Ayin İlminde ustaydı"   # cümle başı da
+
+
+def test_tek_tirnakli_terim_kapanisi_korunur():
+    # Tırnak içindeki terimin kapanış tırnağı kesme sanılıp silinmemeli
+    for s in (
+        "ve 'Kâhin Yolu'nun bir parçası",
+        "Zhou Mingrui, 'Gece Şahinleri'nin üyesi olan Beşinci Çağ'ı biliyordu.",
+        "sordum: 'Kâhin Yolu'nun sonu ne? Gerçi 'Oyunculuk Metodu' derim.",
+        "eski 'Kızıl Eldivenler'in hepsi",
+        "o 'Kâhin Mertebesi'ne ulaştı",
+        "bir 'Aşkınlar'ın hikâyesi",
+        "buna 'eski Kâhin Yolu'nun adı denir",
+        "Solomon'un 'Kara İmparatoru'na ait",
+    ):
+        assert _uygula(s, KB) == s, s
+    # Uzun tek tırnaklı cümle/ifade içindeki kesme ise hâlâ silinir
+    assert (_uygula("'Kâhin Yolu'nun bir Aşkın'ı olmak'.", KB)
+            == "'Kâhin Yolunun bir Aşkın'ı olmak'.")
+    # Önceki tek tırnak kapanmışsa sonraki terime yine dokunulur
+    assert (_uygula("'bir şey'in ardından Gece Şahinleri'nin üyesi", KB)
+            == "'bir şey'in ardından Gece Şahinlerinin üyesi")
+
+
+def test_duz_bilesik_kesmeyle():
+    assert _uygula("bir gün Aslî Kaleye", KB) == "bir gün Aslî Kale'ye"
+    assert _uygula("Soytarı Efendi'nin adı", KB) == "Soytarı Efendi'nin adı"
+    assert _uygula("yine Astral Beden'ini gördü", KB) == "yine Astral Beden'ini gördü"
+    assert _uygula("Solomon'un Kara İmparatoru'na ait", KB) == "Solomon'un Kara İmparatoruna ait"
+    for s in ("bir Gümüş Kara İmparatoru gördü", "yine Astral Bedenini gördü"):
+        assert _uygula(s, KB) == s, s   # belirtme mi iyelik mi belli değil
+
+
+def test_terim_bas_bileşigi():
+    assert _uygula("ben Uykusuz Mertebe'sinin", KB) == "ben Uykusuz Mertebesinin"
+    assert _uygula("onu Kâhin Mertebesi'ne yöneltti", KB) == "onu Kâhin Mertebesine yöneltti"
+    assert _uygula("onun Aşkın Yolu'nu", KB) == "onun Aşkın Yolunu"
+
+
+def test_cogul_zinciri():
+    assert _uygula("o Aşkınlar'ın gücü", KB) == "o Aşkınların gücü"
+    assert _uygula("o Aşkın'lar'dan", KB) == "o Aşkınlardan"
+
+
+def test_niteleyici_ve_tamlayan_bileşik_sayilmaz():
+    assert _uygula("hünerli. Bu Mertebedeki Aşkın", KB) == "hünerli. Bu Mertebe'deki Aşkın"
+    assert _uygula('dedi. "Bu Ayini yeniden', KB) == "dedi. \"Bu Ayin'i yeniden"
+    assert _uygula("Angelica'nın Hâlesi göründü", KB) == "Angelica'nın Hâle'si göründü"
+    for s in ("Birincisi 'Uyku Tılsımı'ydı.", '"Uyku Tılsımı. Açma'):
+        assert _uygula(s, KB) == s, s
+
+
+def test_ic_ses_cumle_basi():
+    s = 'kulübe." _Kâhinimin sonucu'
+    assert _uygula(s, KB) == s
+
+
+def test_ad_kesmesi_ve_vasita_eki():
+    k = {"ozel_adlar": {"Klein": {"dogru_ekler": ["ın", "a", "ı", "dan", "da"]},
+                        "Audrey": {"dogru_ekler": ["nin", "ye", "yi", "den", "de"]}}}
+    assert _uygula("ve Kleinın şapkası", k) == "ve Klein'ın şapkası"
+    assert _uygula("ve Klein'le Audrey'la", k) == "ve Klein'la Audrey'yle"
+    assert _uygula("Kleinler", k) == "Kleinler"

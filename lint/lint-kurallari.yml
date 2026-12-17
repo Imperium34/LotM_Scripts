@@ -62,17 +62,14 @@ varyantlar:
     duzelt: true
     not: "Para birimi daima büyük harfle (1–62'de 118 geçişin hepsi 'Sterlin')."
 
-  - kavram: "Firaset (Spirit Vision) + ek"
-    dogru: "Firaset'i"
-    yanlis: ["Firaseti", "Firasetini", "Firasetinin", "Firasetimi", "Firasetin"]
-    # Her biçim kendi ekini korur; "dogru" yalnız örnek.
+  - kavram: "Ebedî Gece Tanrıçası unvanları (tamlayan kesmesiz, 12 Ara)"
+    dogru: "Kızılın Hâkimesi"
+    yanlis: ["Kızıl'ın Hâkimesi", "Sırrakadem'in Anası", "Sükût'un Sahibesi"]
     duzelt:
-      Firaseti: "Firaset'i"
-      Firasetini: "Firaset'ini"
-      Firasetinin: "Firaset'inin"
-      Firasetimi: "Firaset'imi"
-      Firasetin: "Firaset'in"
-    not: "Terim adı büyük harfli; ek kesmeyle ayrılır (24 Eki taraması, 35/37/39/44/45)."
+      "Kızıl'ın Hâkimesi": "Kızılın Hâkimesi"
+      "Sırrakadem'in Anası": "Sırrakademin Anası"
+      "Sükût'un Sahibesi": "Sükûtun Sahibesi"
+    not: "Unvan içindeki tamlayan kesme almaz (Hevânın Ana Şeceresi, Nizamın Timsali gibi)."
 
   # Hitap değişince ek de değişebilir. Bu kurallar bulgu verir.
   - kavram: "Azik hitabı"
@@ -271,7 +268,7 @@ donem_uyumu:
 # ---------------------------------------------------------------
 # Lint "ÖZEL AD ADAYLARI"nda listelenip ad OLMAYAN kelimeler (ya da kural
 # istemeyen adlar). Sözlükte Türkçe adı geçen kelimeler zaten elenir.
-ozel_ad_disi: ["Ece", "Rabb", "Jotun"]
+ozel_ad_disi: ["Ece", "Rabb", "Jotun", "Tecziyeci"]
 # En az kaç geçişte aday sayılsın.
 ozel_ad_esik: 3
 
@@ -297,8 +294,6 @@ ozel_adlar:
     dogru_ekler: ["nin", "ye", "yi", "den", "de"] # Su-zi (ünlüyle biter - Audrey's dog)
   Derecha:
     dogru_ekler: ["nın", "ya", "yı", "dan", "da"]  # metin + tahmin
-  Mertebesi:
-    dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # tahmin
   Fors:
     dogru_ekler: ["un", "a", "u", "tan", "ta"]  # metin + tahmin
   Wall:
@@ -483,22 +478,42 @@ eklenmis_sus:
   atmosfer: köhne kapkara simsiyah zifiri kasvetli
 
 # ---------------------------------------------------------------
-# TERİM KESMESİ (12 Kas, çekirdek v5.5 "Dünya terimlerine gelen ek")
-# Büyük harfli dünya terimine gelen hâl, iyelik ve ek-fiil kesmeyle ayrılır
-# (Ruhaniyet'ini, Mertebe'nin, Kâhin'imiz, bir Aşkın'sın); çoğul eki ve
-# ardından gelenler ayrılmaz (Aşkınlar, Ayinlerde). Yapım eki ayrılmaz
-# (Kâhinlik). Cümle başı ve büyük harfli sözcüğün ardı (bileşik ad) atlanır.
-# Kökler: sözlüğün tek sözcüklü büyük harfli terimleri; "ekle" / "atla" ile
-# ayarlanır ("kokler:" verilirse sözlük yerine yalnız o liste kullanılır).
-# "atla": sıradan sözcükle ya da bileşikle çakışan kısa terimler.
+# TERİM KESMESİ (12 Kas, çekirdek v5.5 "Dünya terimlerine gelen ek";
+# 12 Ara: bileşikler ve çoğul zinciri)
+# Büyük harfli tek sözcüklü dünya terimine gelen hâl, iyelik ve ek-fiil
+# kesmeyle ayrılır (Ruhaniyet'ini, Mertebe'nin, Kâhin'imiz, bir Aşkın'sın).
+# Çoğul eki ve ardından gelenler kesme almaz: ne önünde ne arkasında
+# (Aşkınlar, Aşkınların; Aşkınlar'ın değil). Yapım eki ayrılmaz (Kâhinlik).
+# Bileşik adlar (sözlüğün çok sözcüklü, her sözcüğü büyük harfli terimleri):
+#   iyelikle biten  -> ek kesme almaz: Gece Şahinlerinin, Fırtınalar Hâkimine,
+#                      Ayin İlminin, Kâhin Yolunun
+#   çoğulla biten   -> ek kesme almaz: Kızıl Eldivenlerin
+#   ikisi de değil  -> ek kesmeyle:    Aslî Kale'ye, Soytarı Efendi'nin
+# Son sözcük ı/i/u/ü ile bitiyorsa iyelik sayılır; -cı/-ci (Naaş Toplayıcı)
+# ve "iyelik_degil" listesi hariç (-lı sıfatları buraya: Kara Zırhlı).
+# "bilesik_baslari": terimden sonra iyelikle bileşik kuran sözcük, sözlükte
+# olmasa da bileşik sayılır (Kâhin Mertebesinin; Uykusuz Mertebe'sinin değil).
+# Cümle başı atlanır. Büyük harfli bir sözcüğün ardında iyelikle başlayan
+# ek bilinmeyen bileşik sayılıp atlanır ("Ayin Kehaneti"); hâl eki denetlenir
+# ("Bu Mertebedeki" -> "Bu Mertebe'deki").
+# Kökler: sözlüğün tek sözcüklü büyük harfli terimleri, çoğul ya da -lık
+# ekli girdiler hariç; "ekle" / "atla" ile ayarlanır ("kokler:" verilirse
+# sözlük yerine yalnız o liste ve "bilesikler" kullanılır).
+# "atla": sıradan sözcükle çakışan ya da metinde sıradan ad gibi yazılan
+# terimler (Kehanet, İksir: yayımlanmış metinde hiç kesme almamış).
 # ---------------------------------------------------------------
 terim_kesme:
   duzelt: true
   ekle: []
+  # Sözlükte tek satır olarak geçmeyen unvanlar (Ebedî Gece Tanrıçası, 12 Ara).
+  bilesikler: ["Kızılın Hâkimesi", "Sırrakademin Anası", "Sükûnet ve Sükûtun Sahibesi"]
+  bilesik_atla: []
+  bilesik_baslari: [Mertebe, Yol]
+  iyelik_degil: [Efendi, Eski, Peni, Zırhlı]
   # istisna: bu hazır ifadelerin içindeki terim çekimine dokunulmaz.
   #  - "sihir Ayini": bileşik adın -i'si, hâl eki değil (22).
   istisna:
     - "sihir Ayini"
   atla: [Ay, Ana, Haz, Şan, Kapı, Kusur, Ölüm, Karanlık, Kadı, Afet, Okur,
          Yazar, Aktar, Kotar, Galip, Fatih, Arif, Bilge, Solmaz, Adalet,
-         Felaket, Yargı, MI9]
+         Felaket, Yargı, MI9, Kehanet, İksir]
