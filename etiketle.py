@@ -3,8 +3,8 @@
 """
 etiketle.py -- sozluk.yml'e kaynak / mudahale / metinde / denetim alanlarini yazar.
 
-Tasarim ilkesi: kurallar tek yerde, elle yazilmis deger yok. Veri degisirse
-yeniden calistirilir, diff denetim kaydidir.
+Etiketler tarama raporundan ve bu dosyadaki elle kararlardan gelir. Veri
+değiştiğinde yeniden çalıştırılır, diff denetim kaydıdır.
 
   Yukleme ve yazma artik lotm.sozluk_yukle(bicim_koru=True) uzerinden.
   ruamel gerekiyor cunku PyYAML'in safe_dump'i "# ---" bolum basliklarini
@@ -56,27 +56,28 @@ METINDE_YOK_ZORLA = {"Catastrophe"}
 # fazlalik/celiski olarak bildirir. Su an bos -- kararlarin hepsi sozlukte.
 BOLUM_ELLE = {}
 
-# Tazim ismi denetiminden gelen mudahale degerleri (girdi adina gore).
+# Elle kararlaştırılan müdahale etiketleri (girdi adına göre).
 MUDAHALE = {
     "Ebedî Yanan Güneş": "birlestirme",
     "Kotar": "tamamlama",
-    "Hakiki Hâlık / Mütereddi Hâlık": "degistirme",
+    "Hakiki Hâlık / Mütereddi Hâlık": "tamamlama",
     "İlksel Şerbânû": "ozgun",
     "İlksel Şerbânû (Tam Tazim İsmi)": "degistirme",
     "İlim ve Hikmetin İlahı": "degistirme",
     "Batınî Bilge": "ozgun",
     "Prangalı İlah": "ozgun",
-    "Tahayyül Meleği Âdem (Melekler Beyi)": "ozgun",
+    "Tasavvur Meleği Âdem (Melekler Beyi)": "ozgun",
+    "Mazi Kalbimde Yaradır": "degistirme",
     "Zeval Hâkimi": "tamamlama",
     "Nizamın İnhilali": "tamamlama",
 }
 
-# Kaynagi LotM metni olmayan girdiler.
+# Kaynağı İngilizce taramadan çıkarılamayan veya elle kararlaştırılan girdiler.
 KAYNAK_ELLE = {
     "İlksel Şerbânû (Tam Tazim İsmi)": "metin_coi",
     "Halas Meleği Amon": "metin_coi",
     "Halas Meleği Gehrman Sparrow": "metin_coi",
-    "Yarı Kadir-i Mutlak Âdem (Âdem ve Hakiki Hâlık'ın birleşimi sonrası)": "metin_coi",
+    "Nim Kadir-i Mutlak Âdem (Âdem ve Hakiki Hâlık'ın birleşimi sonrası)": "metin_coi",
     "Sihirli Ayna Arrodes": "metin_coi",
     "Ebedî Gece Tanrıçası (Sermedi Zulmet)": "yazar_beyani",
     "Mukadderat Halkası": "metin",
@@ -85,7 +86,8 @@ KAYNAK_ELLE = {
     "Engizisyon": "metin",
     "Ulûhiyet ve Beşeriyet": "metin",
     "Aşkın Hasletlerin Korunumu Kanunu": "metin",
-    "Şirazesini Yitirmek (Şirazeden Çıkmak)": "metin",
+    "Şirazesini Yitirmek": "metin",
+    "Ruhaniyet İplikleri": "metin",  # 779: 灵性之线; EN iki ayrı Çince adı birleştiriyor.
     "Yıldızlı Gökkubbe": "metin",
     "Dimağ Beden": "metin",
     "Sterlin, Soli ve Peni": "metin",
@@ -324,6 +326,7 @@ def main():
     ap.add_argument("--rapor", default="rapor.tsv")
     ap.add_argument("--cikti", default="sozluk_etiketli.yml")
     ap.add_argument("--yerinde", action="store_true", help="dosyanin uzerine yaz")
+    ap.add_argument("--kati", action="store_true", help="eşleşmeyen elle karar varsa yazmayı reddet")
     ap.add_argument("--sozluk-anlik", type=Path, help="taramanın okuduğu sözlük kopyası")
     args = ap.parse_args()
 
@@ -524,6 +527,14 @@ def main():
             del girdi["kanon_durumu"]
             sayac["kanon_durumu_kaldirildi"] += 1
 
+    oksuz = sorted(
+        (set(MUDAHALE) | set(KAYNAK_ELLE) | TAROT_YAZAR_BEYANI | TAROT_KARMA)
+        - kullanilan_elle
+    )
+    if args.kati and oksuz:
+        sys.exit("HATA: Elle karar anahtarları sözlükte eşleşmedi. Sözlük yazılmadı.\n"
+                 + "\n".join(f"  {ad}" for ad in oksuz))
+
     hedef = sozluk_yolu if args.yerinde else args.cikti
 
     def girdi_degisikligini_dogrula():
@@ -578,10 +589,6 @@ def main():
         if len(bekleyen) > 40:
             print(f"  ... {len(bekleyen) - 40} tane daha")
 
-    oksuz = sorted(
-        (set(MUDAHALE) | set(KAYNAK_ELLE) | TAROT_YAZAR_BEYANI | TAROT_KARMA)
-        - kullanilan_elle
-    )
     if oksuz:
         print(f"\n--- ELLE TABLODA KARSILIGI OLMAYAN ANAHTAR ({len(oksuz)}) ---")
         print("  Bu adlar sozlukte YOK. Girdi yeniden adlandirildiysa karar")

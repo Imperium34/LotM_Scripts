@@ -181,6 +181,7 @@ BULGULAR="$RAPOR/bulgular"
 
 HEPSI_KURU=0
 HEPSI_KATI=0
+ETIKET_KATI=0
 
 renkli_yaz() {
   local renk="$1"
@@ -456,6 +457,7 @@ adim_tarama() {
 
 adim_etiket() {
   local rapor="$TARAMA/rapor.tsv" engel="${1:-}" anlik="$TARAMA/sozluk.yml"
+  local -a etiket_sec=()
   mavi "[2/10] sozluk.yml etiketleniyor (kaynak / mudahale / metinde)..."
   if [[ -n "$engel" ]]; then
     mavi "  ATLANDI: $engel"
@@ -479,10 +481,11 @@ adim_etiket() {
   fi
   yedekle "$anlik" || return 2
   local kod=0
+  if ((ETIKET_KATI)); then etiket_sec+=(--kati); fi
   python3 "$TOOLS/etiketle.py" \
     --sozluk "$SOZLUK" \
     --rapor "$rapor" \
-    --yerinde --sozluk-anlik "$anlik" || kod=$?
+    --yerinde --sozluk-anlik "$anlik" "${etiket_sec[@]}" || kod=$?
   if ((kod != 0)); then
     # Eskiden cokse de "guncellendi" yaziyordu (26 Eki: sozluk.yml'de cift
     # 'aciklama' anahtari, DuplicateKeyError). Cagiran '|| ...' ile sardigi
@@ -911,6 +914,7 @@ Tanıtım
 
 --kuru rapor üretir ve kaynak dosyalarına yazmayı atlar.
 --kati denetim adımı çalışamadığında çıkış 1 verir. --otomatik kipi zaten katıdır.
+hepsi --etiket-kati, eşleşmeyen elle etiket kararı varsa sözlüğe yazmayı engeller.
 LOTM_NTFY_TOPIC ayarlıysa uzun komutlar (once, sablon, cevir, sonra, okuma, duzelt,
 tanitim, hepsi --otomatik) bitince telefona ntfy bildirimi gider.
 Bir komutun seçenekleri için: ./calistir.sh komut --help
@@ -974,6 +978,7 @@ case "$komut" in
         -h | --help) kullanim; exit 0 ;;
         --kuru) HEPSI_KURU=1 ;;
         --kati) HEPSI_KATI=1 ;;
+        --etiket-kati) ETIKET_KATI=1 ;;
         *) kullanim_hatasi "hepsi: bilinmeyen seçenek: $secenek" ;;
       esac
     done

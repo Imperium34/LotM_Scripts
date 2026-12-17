@@ -97,7 +97,7 @@ def girdi_baglami() -> str:
 
 
 def zincir_calistir(hedef: Path, kuru: bool) -> int:
-    komut = ["bash", str(BETIKLER / "calistir.sh"), "hepsi", "--kati"]
+    komut = ["bash", str(BETIKLER / "calistir.sh"), "hepsi", "--kati", "--etiket-kati"]
     if kuru:
         komut.append("--kuru")
     ortam = dict(os.environ, PYTHONUNBUFFERED="1")

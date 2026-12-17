@@ -140,6 +140,30 @@ def test_dogrula_girdi_sayisi_degisirse_yakalar():
     assert etiketle.dogrula("- terim: A\n  bozuk: [\n", 1) is not None
 
 
+def test_kati_etiket_eslesmeyen_elle_kararda_yazmaz(tmp_path, monkeypatch):
+    import etiketle
+    import yaml
+
+    sozluk = tmp_path / "sozluk.yml"
+    sozluk.write_text(YOL_VE_YORUM, encoding="utf-8")
+    rapor = tmp_path / "rapor.tsv"
+    _rapor_yaz(rapor, [])
+    monkeypatch.setattr(etiketle, "MUDAHALE", {})
+    monkeypatch.setattr(etiketle, "TAROT_YAZAR_BEYANI", set())
+    monkeypatch.setattr(etiketle, "TAROT_KARMA", set())
+    monkeypatch.setattr(etiketle, "KAYNAK_ELLE", {"Eski Ad": "metin_coi"})
+    monkeypatch.setattr("sys.argv", ["etiketle.py", "--sozluk", str(sozluk),
+                                     "--rapor", str(rapor), "--yerinde", "--kati"])
+
+    with pytest.raises(SystemExit, match="Eski Ad"):
+        etiketle.main()
+    assert sozluk.read_text(encoding="utf-8") == YOL_VE_YORUM
+
+    monkeypatch.setattr(etiketle, "KAYNAK_ELLE", {"Sıradışı": "metin_coi"})
+    etiketle.main()
+    assert yaml.safe_load(sozluk.read_text(encoding="utf-8"))[1]["kaynak"] == "metin_coi"
+
+
 # --------------------------------------------------- turetilen kurallar
 
 def test_daha_uzun_adin_parcasi_olan_terim_de_ilk_gecis_alir(tmp_path, monkeypatch):

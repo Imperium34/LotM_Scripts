@@ -440,6 +440,19 @@ def test_otomatik_zincir_hatasinda_duzeltmeler_baslamaz(depo_tam, betikler, pyth
     assert not list(haftalik.glob("*.md"))
 
 
+def test_otomatik_zincir_eslesmeyen_elle_etikette_sozlugu_yazmaz(depo_tam, betikler):
+    sozluk = depo_tam / "Imperium34.github.io/_data/sozluk.yml"
+    once = sozluk.read_bytes()
+
+    sonuc = _calistir(betikler, depo_tam, "hepsi", "--otomatik", "--motor=claude",
+                      ortam={"LOTM_CLAUDE": "/bin/false"})
+
+    assert sonuc.returncode == 1
+    assert _tablo(sonuc.cikti)["etiket"][:2] == ("HATA", "1")
+    assert "Elle karar anahtarları sözlükte eşleşmedi" in sonuc.cikti
+    assert sozluk.read_bytes() == once
+
+
 def test_zincir_basarisiz_veya_bos_taramadan_etiketlemez(depo_tam, betikler, python_stub):
     rapor = betikler / "Reports"
     rapor.mkdir()
