@@ -9,8 +9,8 @@ Burada o listenin HIZALAMA GEREKTIRMEYEN maddeleri otomatiklestirilir:
   1. Cince karakter kalmadi                     -> madde 1
   2. A.1/A.2'deki Ingilizce terim ceviriye       -> madde 1'in ikinci yarisi
      oldugu gibi sizmadi
-  3. B'deki dondurulmus satirlar birebir ve      -> madde 3
-     dogru sayida
+  3. B'deki dondurulmus satirlar dogru sayida    -> madde 3
+     ([BAŞ HARF] ilk harfin buyuk bicimine de izin verir)
   4. A.3'te yasaklanan kelimeler yok             -> madde 4'un ikinci yarisi
   5. A.1/A.2'deki her karsilik metinde var       -> madde 4'un ilk yarisi (zayif
                                                     bicimi: varlik, tekillik degil)
@@ -169,17 +169,26 @@ def kalip_turu(hucre: str) -> str:
     return "dizi" if len(_ALINTI.findall(oksuz)) >= 2 else "elle"
 
 
-def dizi_deseni(hucre: str) -> str:
-    parcalar = [re.escape(a.strip()) for a in _ALINTI.findall(hucre)]
+def _dize_deseni(dize: str, *, bas_harf: bool) -> str:
+    if bas_harf and dize[:1].islower():
+        return tr_desen(dize[0]) + re.escape(dize[1:])
+    return re.escape(dize)
+
+
+def dizi_deseni(hucre: str, *, bas_harf: bool = False) -> str:
+    parcalar = [
+        _dize_deseni(a.strip(), bas_harf=bas_harf and i == 0)
+        for i, a in enumerate(_ALINTI.findall(hucre))
+    ]
     return (r".{0," + str(ARA_SINIRI) + r"}?").join(parcalar)
 
 
-def govde_deseni(kalip: str) -> str:
+def govde_deseni(kalip: str, *, bas_harf: bool = False) -> str:
     """
     Aranacak regex. Sonu '-' ile biten kalip GOVDEDIR: "koyulas-" hem
     "koyulasti" hem "koyulasmis" hem "koyulasirken" ile eslesir.
     """
-    return re.escape(kalip[:-1]) if kalip.endswith("-") else re.escape(kalip)
+    return _dize_deseni(kalip.removesuffix("-"), bas_harf=bas_harf)
 
 
 def _govde_mi(kalip: str) -> bool:
@@ -266,14 +275,16 @@ def terimler(govde: str, tereddut_atla=True) -> list:
 
 
 def dondurulmus(govde: str) -> list:
-    """(turkce_kalip, beklenen_sayi) -- sayi sutunundaki bas tamsayi."""
+    """(kalıp, sayı, tür, baş harf izni) -- son ikisi aramayı belirler."""
     out = []
     for h in tablo(govde):
         if len(h) < 3:
             continue
-        m = re.match(r"\s*(\d+)", h[2])
+        m = re.match(r"\s*(\d+)(?:\s+(\[BAŞ HARF\]))?", h[2])
         if not m:
             continue
+        sayi = int(m.group(1))
+        bas_harf = bool(m.group(2))
         # Eski sablonlarda bir hucre <br> ile ayrilmis birden cok satir
         # tasiyabilir; her biri AYRI AYRI ve ayni sayida aranir. Sozlesme
         # artik her satiri ayri tablo satirina yazdirir; denetle() <br>
@@ -282,18 +293,16 @@ def dondurulmus(govde: str) -> list:
         if tur == "elle":
             # Kalip tarifi ama literal parcalari tirnakli degil: sessizce
             # 0 bulup HATA vermektense elle bakilmak uzere isaretlenir.
-            out.append((h[1].strip(), int(m.group(1)), "elle"))
+            out.append((h[1].strip(), sayi, "elle", bas_harf))
             continue
         if tur == "dizi":
-            out.append((h[1].strip(), int(m.group(1)), "dizi"))
+            out.append((h[1].strip(), sayi, "dizi", bas_harf))
             continue
         for kalip in kaliplar(h[1]):
             # Tur kalip basina belirlenir: bir hucrede hem dize hem govde
             # bulunabilir.
-            out.append(
-                (kalip, int(m.group(1)),
-                 "govde" if _govde_mi(kalip) else "dize")
-            )
+            tur = "govde" if _govde_mi(kalip) else "dize"
+            out.append((kalip, sayi, tur, bas_harf))
     return out
 
 
@@ -440,8 +449,8 @@ def izinli_icinde_mi(bas: int, son: int, araliklar) -> bool:
     return any(a <= bas < b and (son <= b or a < bas) for a, b in araliklar)
 
 
-def gecis_sayisi(metin: str, kalip: str) -> int:
-    return len(re.findall(govde_deseni(kalip), metin))
+def gecis_sayisi(metin: str, kalip: str, *, bas_harf: bool = False) -> int:
+    return len(re.findall(govde_deseni(kalip, bas_harf=bas_harf), metin))
 
 
 def karsilik_var_mi(terim: str, metin: str, govde: bool = False):
@@ -517,7 +526,7 @@ def denetle(rapor: str, ceviri: str) -> list:
     a3 = yasaklar(bul("A.3"))
     izinli = (
         [tr for st in a12 for tr, _g in st.tr]
-        + [t[0] for t in b if t[2] == "dize"]
+        + [kalip for kalip, _, tur, _ in b if tur == "dize"]
         + istisnalar(bul("A.3"))
     )
 
@@ -578,7 +587,7 @@ def denetle(rapor: str, ceviri: str) -> list:
     )
 
     # 3. Dondurulmus satirlar
-    for kalip, bekle, tur in b:
+    for kalip, bekle, tur, bas_harf in b:
         if tur == "elle":
             bulgular.append(
                 ("UYARI",
@@ -587,9 +596,9 @@ def denetle(rapor: str, ceviri: str) -> list:
             )
             continue
         n = (
-            len(re.findall(dizi_deseni(kalip), ceviri, re.S))
+            len(re.findall(dizi_deseni(kalip, bas_harf=bas_harf), ceviri, re.S))
             if tur == "dizi"
-            else gecis_sayisi(ceviri, kalip)
+            else gecis_sayisi(ceviri, kalip, bas_harf=bas_harf)
         )
         etiket = {"dize": "dondurulmuş", "govde": "gövde", "dizi": "dizi"}[tur]
         bulgular.append(

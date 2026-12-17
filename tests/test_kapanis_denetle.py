@@ -141,8 +141,8 @@ def test_kalip_turu(hucre, beklenen):
 
 def test_br_hucresi_iki_ayri_satir_olarak_okunur_ve_uyarilir():
     r = sablon(b='| x | "Birinci satır"<br>"İkinci satır" | 1 | — |\n')
-    assert [(k, n, t) for k, n, t in K.dondurulmus(r.split("## B.")[1])] == [
-        ("Birinci satır", 1, "dize"), ("İkinci satır", 1, "dize"),
+    assert K.dondurulmus(r.split("## B.")[1]) == [
+        ("Birinci satır", 1, "dize", False), ("İkinci satır", 1, "dize", False),
     ]
     assert bulgular(r, "Birinci satır. İkinci satır.", "UYARI", "<br>")
 
@@ -178,6 +178,35 @@ def test_dondurulmus_sayi_harf_duyarlidir():
     assert K.gecis_sayisi(metin, "on küsur yıl") == 1
     assert K.gecis_sayisi(metin, "küsur yıl") == 3
 
+
+
+def test_dondurulmus_bas_harf_izni_bolum_139():
+    r = sablon(
+        b="| seven times | yedi kez | 2 [BAŞ HARF] (¶58, ¶67) | — |\n"
+        "| above the fog | gri sisin üstü | 2 [BAŞ HARF] (¶62, ¶75) | — |\n"
+    )
+    metin = ("Kehaneti yedi kez tekrarladı. Yedi kez daha tekrarladı. "
+             "Yeniden gri sisin üstüne çıktı. Gri sisin üstündeki mekâna baktı.")
+    assert not bulgular(r, metin, "HATA")
+    assert bulgular(r, metin + " Yedi kez daha.", "HATA") == [
+        ("HATA", "dondurulmuş «yedi kez»: beklenen 2, bulunan 3")
+    ]
+
+
+@pytest.mark.parametrize("kalip, metin", [
+    ("içindeki Işık", "İçindeki Işık. Içindeki Işık. İçindeki ışık."),
+    ("ışığa bak-", "Işığa baktı. İşığa baktı."),
+    ('"içinden" … "peki"', "İçinden bir ses peki dedi. İçinden bir ses Peki dedi."),
+    ("Kızıl Ay", "Kızıl Ay doğdu. kızıl Ay doğdu."),
+])
+def test_bas_harf_izni_yalniz_kucuk_ilk_harfi_esler(kalip, metin):
+    r = sablon(b=f"| — | {kalip} | 1 [BAŞ HARF] | — |\n")
+    assert not bulgular(r, metin, "HATA")
+
+
+def test_ayri_yazimlar_ayri_sayilir():
+    r = sablon(b="| — | altı ay | 1 | — |\n| — | Altı ay | 1 | — |\n")
+    assert not bulgular(r, "İksiri altı ay içinde sindirebilir. Altı ay...", "HATA")
 
 
 def test_kisa_izinli_terim_uzun_yasagi_korlestirmez():
