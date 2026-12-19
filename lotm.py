@@ -1586,6 +1586,8 @@ def _terim_kur(ham_girdi, ham_mertebe=None, kardesler=None, kardesler_en=None):
             eski_karsiliklar=list(ham_mertebe.get("eski_karsiliklar") or []),
             arama_adi=list(ham_mertebe.get("arama_adi") or []),
             en_arama_adi=list(ham_mertebe.get("en_arama_adi") or []),
+            genis=bool(ham_mertebe.get("genis")),
+            zh_haric=_parcala_zh(ham_mertebe.get("haric")),
             cevirmen_notu=ham_mertebe.get("cevirmen_notu"),
             kardesler_tr=[k for k in kardesler if k != tr],
             # Cok adli mertebenin ("Mystery Pryer / Pugilist") butun adlari
