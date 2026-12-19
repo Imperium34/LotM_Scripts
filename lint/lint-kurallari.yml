@@ -517,3 +517,18 @@ terim_kesme:
   atla: [Ay, Ana, Haz, Şan, Kapı, Kusur, Ölüm, Karanlık, Kadı, Afet, Okur,
          Yazar, Aktar, Kotar, Galip, Fatih, Arif, Bilge, Solmaz, Adalet,
          Felaket, Yargı, MI9, Kehanet, İksir]
+
+# ---------------------------------------------------------------
+# de / da BAĞLACI ÜNLÜ UYUMU
+# Ayrı yazılan de/da bağlacının önceki sözcüğün son ünlüsüne (ya da
+# ozel_adlar.dogru_ekler telaffuzuna, sayı okunuşuna, ince okunan
+# alıntı listesine) uyumunu denetler ("vaziyet da" -> "vaziyet de",
+# "Klein de" -> "Klein da").
+#   ince_okunan: yerleşik alıntı listesine eklenecek sözcükler
+#   kalin_okunan: yerleşik listeden çıkarılacak sözcükler
+#   istisna: bağlacına dokunulmayacak hazır ifadeler (örn. emir "de")
+# ---------------------------------------------------------------
+de_da:
+  duzelt: true
+  ince_okunan: []
+  istisna: []

@@ -213,6 +213,7 @@ def adim_lint(c: Calisma, yollar):
         SL.denetle_varyant(r, metin, kurallar)
         SL.denetle_yasakli(r, metin, kurallar)
         SL.denetle_ek_uyumu(r, metin, kurallar)
+        SL.denetle_de_da(r, metin, kurallar)
         hata = sum(1 for b in r.bulgular if b.agirlik == "hata")
         uyari = sum(1 for b in r.bulgular if b.agirlik != "hata")
         if hata or uyari:

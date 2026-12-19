@@ -39,6 +39,7 @@ Seçenekler:
 | `kesme` | Düz `'` ile kıvrık `’` karışımı. Varsayılan çalışmaz (bicim B02 kıvrığı zaten düze çevirir); `--sadece kesme` ile |
 | `ek-uyumu` | Özel adlara gelen eklerin ünlü uyumu (`Klein'ın` / `Klein'in`, vasıta eki dahil: `Klein'la`, `Audrey'yle`) ve kuralı tanımlı ada kesmesiz gelen ek (`Kleinın` → `Klein'ın`). Doğru ek `ozel_adlar` altında elle bildirilebilir; bildirilmezse çoğunluğa bakılır ve sonuç TAHMİN olarak işaretlenir |
 | `terim-kesme` | Dünya terimlerine gelen ekin kesmesi (otomatik düzeltilir). Tek sözcüklü terim: hâl/iyelik eki kesmeyle (`Ruhaniyet'ini`). Çoğul ve ardı kesmesiz (`Aşkınların`). Sözlük bileşikleri: iyelik ya da çoğulla bitiyorsa kesmesiz (`Gece Şahinlerinin`, `Kâhin Mertebesine`), değilse kesmeyle (`Aslî Kale'ye`). Ayrıntı `lint-kurallari.yml` › `terim_kesme` |
+| `de-da` | Ayrı yazılan `de`/`da` bağlacının ünlü uyumu (`vaziyet da` → `vaziyet de`, `Klein de` → `Klein da`). `ozel_adlar.dogru_ekler` telaffuzunu, sayı okunuşunu ve ince okunan alıntıları (`hakikat de`, `usul de`, `saat de`) tanır; kapanış tırnağı sonrası emir `de` atlanır. Ayrıntı `lint-kurallari.yml` › `de_da` |
 | `anakronizm` | Dünya dışı sözcüklerin anlatıcı sesine sızması |
 | `register` | Bölüm başına arkaik sözcük yoğunluğu, iki sayaç: dönem (§4.1-A, taban) ve gotik (§4.1-B, rasyonlu); toplam hedef bandın üstündeyse uyarı |
 
@@ -115,6 +116,8 @@ yedek (`LotM/yedek/<tarih>/duzelt-<saat>/`) ve yazma.
 - **ek-uyumu** — yalnız `dogru_ekler`'i tanımlı adlar. Ünlüyle biten adlarda
   (Melissa, Audrey) yalnız -dan/-da: `Melissa'ın` kaynaştırma ister, aile içi
   değişim onu yine yanlış bırakırdı. Çoğunluk tahmini hiç düzeltilmez.
+- **de-da** — `de_da.duzelt: true` açıkken ayrı yazılan `de`/`da` bağlacı
+  uyumsuzlukları (`vaziyet da` → `vaziyet de`, `Klein de` → `Klein da`).
 
 Önizleme tek başına: `python3 lint/sozluk_lint.py --duzelt _chapters/`.
 

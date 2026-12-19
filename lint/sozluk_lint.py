@@ -906,6 +906,157 @@ def denetle_terim_kesme(rapor, dosyalar, kurallar, sozluk_yolu=None):
                        baglam(metin, a, b, 40), agirlik="uyari")
 
 
+# ----------------------------------------------------------------------
+# de / da bağlacı ünlü uyumu
+# ----------------------------------------------------------------------
+
+_KALIN_UNLU = frozenset("aıouâû")
+_INCE_UNLU = frozenset("eiöüîê")
+_UNLULER = _KALIN_UNLU | _INCE_UNLU
+_KAPANIS_TIRNAK = frozenset(f"'{KIVRIK}\"»")
+
+# Son hecesinde kalın ünlü (a/u/o) bulunmasına karşın ince ünsüzle bittiği
+# için ince ünlü uyumu alan alıntı sözcükler (yalın biçim, şapkasız küçük).
+# Ek aldıklarında (hakikati, usulü, kalbi) son ünlü zaten inceleşir.
+_DE_DA_INCE_VARSAYILAN = frozenset({
+    "hal", "hayal", "misal", "meal", "ikbal", "istikbal", "kemal", "cemal",
+    "celal", "melal", "vebal", "zeval", "zülal", "visal", "mahal", "ihmal",
+    "ihtimal", "işgal", "intikal", "istiskal", "ishal", "ithal", "iptal",
+    "timsal", "emsal", "derhal", "lal", "normal", "general", "amiral",
+    "mareşal", "orijinal", "ideal", "real", "sinyal", "terminal", "kristal",
+    "metal", "petrol", "alkol", "sembol", "rol", "kontrol", "gol",
+    "usul", "kabul", "meşgul", "makul", "mahsul", "mesul", "meçhul",
+    "maktul", "makbul", "mahlul", "mamul", "malul", "resul", "ampul",
+    "saat", "dikkat", "hakikat", "sıhhat", "şefkat", "şefaat", "kanaat",
+    "liyakat", "sadakat", "itaat", "feragat", "sefahat", "cemaat",
+    "menfaat", "kıraat", "sürat", "hilkat",
+    "idrak", "iştirak", "helak", "emlak",
+    "kalp", "harf", "harp", "garp",
+})
+
+_DE_DA_DESEN = re.compile(
+    rf"(?<![{TR_HARF}0-9])([{TR_HARF}0-9'{KIVRIK}_*-]+(?:['{KIVRIK}\"»_*]+)?)"
+    rf"[ \t]+(d[ea])(?![{TR_HARF}'{KIVRIK}])"
+)
+
+
+def _sapkasiz_kalin(s: str) -> str:
+    return s.replace("â", "a").replace("û", "u")
+
+
+def _ozel_ad_de_da(kurallar) -> dict[str, str]:
+    """ozel_adlar.dogru_ekler'den her özel ad için beklenen 'da'/'de' bağlacı."""
+    out = {}
+    for ad, ayar in ((kurallar or {}).get("ozel_adlar") or {}).items():
+        ekler = set((ayar or {}).get("dogru_ekler") or [])
+        if ekler & {"da", "ta", "dan", "tan", "a", "ya"}:
+            out[ad] = "da"
+        elif ekler & {"de", "te", "den", "ten", "e", "ye"}:
+            out[ad] = "de"
+    return out
+
+
+def _sayi_de_da(sayi: str) -> str | None:
+    """Rakam dizisinin Türkçe okunuşuna göre 'da'/'de'."""
+    if not sayi or not sayi.isdigit():
+        return None
+    son = sayi[-1]
+    if son in "1234578":
+        return "de"
+    if son in "69":
+        return "da"
+    # '0' ile bitiyor: sıfır / onluk / yüz / bin / milyon...
+    sifirlar = len(sayi) - len(sayi.rstrip("0"))
+    if sifirlar == len(sayi):
+        return "da"  # 0 (sıfır)
+    if sifirlar == 1:
+        onlar = sayi[-2]
+        return "de" if onlar in "2578" else "da"
+    if sifirlar in (2, 3):
+        return "de"  # yüz / bin
+    if sifirlar >= 6:
+        return "da"  # milyon / milyar / trilyon
+    return "de"      # 10.000 / 100.000 -> bin
+
+
+def _de_da_ince_kumesi(kurallar) -> frozenset[str]:
+    ayar = (kurallar or {}).get("de_da") or {}
+    ek = {_sapkasiz_kalin(tr_kucult(w)) for w in (ayar.get("ince_okunan") or []) if w}
+    cikar = {_sapkasiz_kalin(tr_kucult(w)) for w in (ayar.get("kalin_okunan") or []) if w}
+    return (_DE_DA_INCE_VARSAYILAN | ek) - cikar
+
+
+def _beklenen_de_da(onceki: str, ozel_map: dict[str, str], ince_kume: frozenset[str]) -> str | None:
+    """Önceki sözcüğe göre beklenen bağlaç ('da' | 'de'), belirsizse None."""
+    temiz = onceki.strip(f"'{KIVRIK}\"»_*()-")
+    if not temiz:
+        return None
+    if temiz in ozel_map:
+        return ozel_map[temiz]
+    # Kesme sonrası ek varsa (Klein'ın, 4'te) uyum eke göre işler.
+    for kesme in (DUZ, KIVRIK):
+        if kesme in temiz:
+            sonra = temiz.rsplit(kesme, 1)[1]
+            if sonra:
+                temiz = sonra
+                break
+    if "-" in temiz:
+        sonra = temiz.rsplit("-", 1)[1]
+        if sonra:
+            temiz = sonra
+    if temiz[-1].isdigit():
+        m = re.search(r"(\d+)$", temiz)
+        return _sayi_de_da(m.group(1)) if m else None
+    # Tümü büyük harfli kısaltmalar (ABD, VIP, TDK) harf harf okunur.
+    if len(temiz) >= 2 and temiz.isalpha() and temiz.isupper():
+        return None
+    kucuk = tr_kucult(temiz)
+    if _sapkasiz_kalin(kucuk) in ince_kume:
+        return "de"
+    for ch in reversed(kucuk):
+        if ch in _KALIN_UNLU:
+            return "da"
+        if ch in _INCE_UNLU:
+            return "de"
+    return None
+
+
+def de_da_eslesmeleri(metin: str, kurallar) -> list[tuple[int, int, str, str]]:
+    """(bas, son, beklenen, onceki_temiz). bas..son yalnızca 'de'/'da' aralığıdır."""
+    ayar = (kurallar or {}).get("de_da") or {}
+    korunan = _istisna_araliklari(metin, ayar.get("istisna") or ())
+    ozel_map = _ozel_ad_de_da(kurallar)
+    ince_kume = _de_da_ince_kumesi(kurallar)
+    out = []
+    for m in _DE_DA_DESEN.finditer(metin):
+        if any(a <= m.start() and m.end() <= b for a, b in korunan):
+            continue
+        ham_onceki, baglac = m.group(1), m.group(2)
+        # Kapanış tırnağı sonrası 'de' ("... uygun' de") demek fiilinin emir kipi olabilir.
+        if baglac == "de" and ham_onceki.rstrip("_*")[-1:] in _KAPANIS_TIRNAK:
+            continue
+        beklenen = _beklenen_de_da(ham_onceki, ozel_map, ince_kume)
+        if beklenen and beklenen != baglac:
+            temiz = ham_onceki.strip(f"'{KIVRIK}\"»_*()-")
+            out.append((m.start(2), m.end(2), beklenen, temiz))
+    return out
+
+
+def denetle_de_da(rapor, dosyalar, kurallar):
+    for ad, metin in sorted(dosyalar.items()):
+        for bas, son, beklenen, onceki in de_da_eslesmeleri(metin, kurallar):
+            mevcut = metin[bas:son]
+            rapor.ekle(
+                "de-da",
+                ad,
+                satir_no(metin, bas),
+                f"{onceki} {mevcut}",
+                f"“{onceki} {mevcut}” → “{onceki} {beklenen}” — bağlaç ünlü uyumuna uymuyor",
+                baglam(metin, bas, son, 40),
+                agirlik="hata",
+            )
+
+
 EK_AILELERI = [
     ("ın", "in", "un", "ün"),
     ("a", "e"),
@@ -1441,6 +1592,9 @@ def metin_onergeleri(metin: str, kurallar) -> list[tuple[int, int, str, str]]:
         for a, b, yeni, _tur in terim_kesme_eslesmeleri(metin, kesme_kokleri(kurallar),
                                                            **kesme_ayarlari(kurallar)):
             out.append((a, b, yeni, "terim-kesme"))
+    if ((kurallar.get("de_da") or {}).get("duzelt")):
+        for a, b, yeni, _onceki in de_da_eslesmeleri(metin, kurallar):
+            out.append((a, b, yeni, "de-da"))
     for ad_ozel, ayar in ((kurallar.get("ozel_adlar") or {}) or {}).items():
         dogrular = set((ayar or {}).get("dogru_ekler") or [])
         if not dogrular or not ad_eki_olabilir(ad_ozel, metin):
@@ -1548,6 +1702,7 @@ DENETIMLER = [
     "kesme",
     "ek-uyumu",
     "terim-kesme",
+    "de-da",
     "anakronizm",
     "register",
     "ozel-ad",
@@ -1620,6 +1775,8 @@ def main() -> int:
         denetle_ek_uyumu(rapor, metinler, kurallar)
     if "terim-kesme" in secili:
         denetle_terim_kesme(rapor, metinler, kurallar, args.sozluk)
+    if "de-da" in secili:
+        denetle_de_da(rapor, metinler, kurallar)
     if "anakronizm" in secili:
         denetle_anakronizm(
             rapor,
