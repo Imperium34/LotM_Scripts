@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# ============================================================
+#  pre-commit-tools -- Tools deposu icin words.md kapisi.
+#
+#  Kurulum:
+#    ln -sf /home/ali/Projects/LotM/Scripts/kancalar/pre-commit-tools \
+#           /home/ali/Projects/LotM/Tools/.git/hooks/pre-commit
+#
+#  Yalnizca commit words.md dosyasini iceriyorsa calisir.
+#  Calisma agacina degil INDEX'teki (sahnelenmis) words.md'ye bakar.
+#  Atlamak icin (bilerek): git commit --no-verify
+# ============================================================
+set -euo pipefail
+
+SCRIPTS="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+if ! git diff --cached --name-only --diff-filter=ACMR -- 'words.md' | grep -qx 'words.md'; then
+  exit 0
+fi
+
+gecici=$(mktemp -d)
+trap 'rm -rf "$gecici"' EXIT
+git show :words.md > "$gecici/words.md"
+
+if cikti=$(python3 "$SCRIPTS/words_denetle.py" "$gecici/words.md" 2>&1); then
+  printf '\033[32m✓ words.md denetimi temiz\033[0m\n'
+  exit 0
+fi
+
+printf '\n\033[31m✗ words.md denetimi başarısız\033[0m\n%s\n' "$cikti"
+printf '\n\033[31mcommit durduruldu.\033[0m Duzeltin ve tekrar ekleyin; bilerek '
+printf 'gecmek icin: git commit --no-verify\n'
+exit 1
