@@ -896,6 +896,7 @@ Bölüm ve çeviri
   ./calistir.sh sayi N|A-B|N,M
   ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]
   ./calistir.sh yanki denetle [--bolum N] | ozet | goster N | tam   Yankı Defteri denetimi ve dönüşümü
+  ./calistir.sh ses-okuma kavis "Audrey" 1-147 [--calistir] [--motor M]   Bir karakterin ses kavisi (aşamalar, geçişler)
 
   ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
   ./calistir.sh okundu [N|A-B ...] [--geri]             Elle okunan bölümleri işaretle, kaldığın yer
@@ -963,6 +964,7 @@ case "$komut" in
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
   sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
   yanki) exec python3 "$TOOLS/yanki.py" "$@" ;;
+  ses-okuma) exec python3 "$TOOLS/ses_okuma.py" "$@" ;;
 esac
 
 # Dizine veya dosyalara dokunmadan önce kullanımı doğrula.
