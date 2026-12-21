@@ -495,8 +495,11 @@ def kararlari_tasi(eski: str, yeni: str, uygulanan) -> tuple[str, int, int]:
     return "\n".join([giris, *bloklar]), len(kutular), isaretli - len(kutular)
 
 
+_AYIRICI = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
+
+
 def basliga_ekle(metin: str, baslik: str, satir: str) -> str | None:
-    """Basligin bolumunun sonuna (bir sonraki basliktan once) ekler."""
+    """Basligin bolumunun sonuna (bir sonraki basliktan ve varsa '---' ayiricisindan once) ekler."""
     satirlar = metin.split("\n")
     i = next((j for j, s in enumerate(satirlar) if re.match(r"^#+ ", s) and baslik_adi(s) == baslik), None)
     if i is None:
@@ -505,7 +508,7 @@ def basliga_ekle(metin: str, baslik: str, satir: str) -> str | None:
     while j < len(satirlar) and not re.match(r"^#+ ", satirlar[j]):
         j += 1
     son = j - 1
-    while son > i and not satirlar[son].strip():
+    while son > i and (not satirlar[son].strip() or _AYIRICI.match(satirlar[son])):
         son -= 1
     satirlar.insert(son + 1, satir)
     return "\n".join(satirlar)

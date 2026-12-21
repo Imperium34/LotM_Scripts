@@ -49,6 +49,27 @@ def test_eski_bul_ve_ekle():
     assert O.basliga_ekle(KELIMELER, "Yok Böyle", "x") is None
 
 
+def test_basliga_ekle_ayiricidan_once_ekler():
+    metin = (
+        "# V. Kişiler\n\n"
+        "## Other Characters\n\n"
+        "- **Yonina** — Yonina (尤妮娜) _85_\n\n"
+        "---\n\n"
+        "# VI. Coğrafya\n"
+    )
+    yeni = O.basliga_ekle(metin, "Other Characters", "- **Tolle** — Tolle (托勒) _89_")
+    yeni = O.basliga_ekle(yeni, "Other Characters", "- **Gate** — Gate (盖特) _89_")
+    assert yeni == (
+        "# V. Kişiler\n\n"
+        "## Other Characters\n\n"
+        "- **Yonina** — Yonina (尤妮娜) _85_\n"
+        "- **Tolle** — Tolle (托勒) _89_\n"
+        "- **Gate** — Gate (盖特) _89_\n\n"
+        "---\n\n"
+        "# VI. Coğrafya\n"
+    )
+
+
 def test_donmus():
     blok = '### # · x\n- **Donmuş:** "kara yeşil", “aşındır-”\n'
     assert Y.donmus_eksik(blok, "kara yeşil leke aşındırdı") == []
