@@ -164,9 +164,15 @@ def anahtarlar(baslik: str) -> list:
     return sorted(out, key=len, reverse=True)
 
 
+def _desen(a: str) -> str:
+    # Cince anahtarda kelime siniri yok (\w CJK'yi de tutar, yoksa hic eslesmez).
+    if re.search(r"[\u4e00-\u9fff]", a):
+        return re.escape(a)
+    return rf"(?<![\wÇĞİÖŞÜçğıöşü]){re.escape(a)}(?![a-zçğıöşü])"
+
+
 def gecis_sayisi(anahtar: list, metin: str) -> int:
-    return max((len(re.findall(rf"(?<![\wÇĞİÖŞÜçğıöşü]){re.escape(a)}(?![a-zçğıöşü])", metin))
-                for a in anahtar), default=0)
+    return max((len(re.findall(_desen(a), metin)) for a in anahtar), default=0)
 
 
 def yan_karakterler(no: int, metin: str, esik: int = 2) -> list:
@@ -221,7 +227,7 @@ def klein_asamalari(metin: str) -> dict:
 
 
 MASKE_ANAHTAR = {"Soytarı": ["Soytarı", "Fool"], "Dünya": ["Dünya Beyefendi", "The World"],
-                 "Sherlock Moriarty": ["Sherlock"], "Gehrman Sparrow": ["Gehrman"],
+                 "Sherlock Moriarty": ["Sherlock", "Moriarty", "夏洛克", "莫里亚蒂", "侦探", "detective", "Detective", "dedektif", "Dedektif"], "Gehrman Sparrow": ["Gehrman"],
                  "Dwayne Dantès": ["Dwayne", "Dantès", "Dantes"], "Merlin Hermes": ["Merlin"]}
 
 
@@ -247,8 +253,13 @@ def klein(no: int, metin: str) -> tuple:
     if maske_bas != -1:
         for baslik, gov in bolumle(t[maske_bas:], "###"):
             ad = baslik.split("`")[0].strip()
-            if ad in MASKE_ANAHTAR and gecis_sayisi(MASKE_ANAHTAR[ad], metin) >= 2:
-                maskeler.append((ad, [g for g in girisler(gov) if kapsar(g["kapsam"], no, asm) is not False]))
+            esik = 1 if ad == "Sherlock Moriarty" else 2  # 2. Cilt'te gerçek dünyadaki Klein hep Sherlock'tur
+            if ad in MASKE_ANAHTAR and gecis_sayisi(MASKE_ANAHTAR[ad], metin) >= esik:
+                # 21 Ara: Sherlock adı geçmeyen dedektif sahneleri (230, 373) için "dedektif"
+                # de sayılır; Kapsam'ı tutmayan maske (1. Cilt'teki dedektif Henry) basılmaz.
+                gl = [g for g in girisler(gov) if kapsar(g["kapsam"], no, asm) is not False]
+                if gl:
+                    maskeler.append((ad, gl))
     return asama, uygun, maskeler
 
 

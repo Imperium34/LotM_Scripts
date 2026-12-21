@@ -107,3 +107,10 @@ def test_kapsar_cilt_ve_itibaren():
     assert H.kapsar("95'ten itibaren · Klein, kulüp", 120) is True
     assert H.kapsar("106'dan itibaren · iş sahibi", 105) is False
     assert H.kapsar("Anlatı ve hitap · 122'den itibaren", 500) is True
+
+
+def test_gecis_sayisi_cince_anahtar():
+    # 21 Ara: \w CJK'yi de tuttuğu için Çince anahtar hiç eşleşmiyordu.
+    from ses_haritasi import gecis_sayisi
+    assert gecis_sayisi(["侦探"], "老科勒说：侦探先生，私家侦探") == 2
+    assert gecis_sayisi(["Will"], "Willow and Will") == 1
