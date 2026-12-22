@@ -181,11 +181,13 @@ def yan_karakterler(no: int, metin: str, esik: int = 2) -> list:
         return []
     out = []
     for baslik, gov in bolumle(YAN.read_text(encoding="utf-8"), "###"):
+        # Girdi bir sonraki "## " bolumunde biter; yoksa bolum basindaki ##### kurallari
+        # (22 Ara'ya dek ZMR/KLS) onceki karaktere yapisir.
+        gov = re.split(r"^## ", gov, maxsplit=1, flags=re.M)[0]
         bas_gov = re.split(r"^## |^#{4,5} ", gov, maxsplit=1, flags=re.M)[0]
         eslesme = re.search(r"^\*\*Eşleşme:\*\* (.+)$", bas_gov, re.M)
         if eslesme:
             anahtar = [ad.strip() for ad in eslesme.group(1).split("/") if ad.strip()]
-            gov = gov.split("\n## ", 1)[0]
         else:
             anahtar = anahtarlar(baslik)
         n = gecis_sayisi(anahtar, metin)
@@ -198,7 +200,8 @@ def yan_karakterler(no: int, metin: str, esik: int = 2) -> list:
         if eslesme and not uygun:
             continue
         out.append((baslik.split("`")[0].strip(), n, tarz, asama, uygun))
-    return sorted(out, key=lambda x: -x[1])
+    # Zumre/kilise haritalari en sonda: butceli kisa ozetten adi olan karakteri dusurmesinler.
+    return sorted(out, key=lambda x: (x[0].startswith(("Zümre:", "Kilise:")), -x[1]))
 
 
 def varsayilan_sicil() -> str:

@@ -114,3 +114,25 @@ def test_gecis_sayisi_cince_anahtar():
     from ses_haritasi import gecis_sayisi
     assert gecis_sayisi(["侦探"], "老科勒说：侦探先生，私家侦探") == 2
     assert gecis_sayisi(["Will"], "Willow and Will") == 1
+
+
+def test_girdi_sonraki_bolumde_biter_ve_zumreler_sona_kalir(tmp_path, monkeypatch):
+    yan = tmp_path / "Side_Character_Maps.md"
+    yan.write_text(
+        "## 9. A\n\n### Reinette `k`\n\n**Tarz:** x\n\n##### REI1.1 — R\n\n**Kapsam:** Tümü\n**Yap:** r\n\n"
+        "## 10. Z\n\n##### ORT1.1 — Sahipsiz\n\n**Kapsam:** Tümü\n**Yap:** o\n\n"
+        "### Zümre: Korsanlar (Toplu Harita) `k`\n\n**Eşleşme:** pirate\n\n##### ZMR1.6 — K\n\n"
+        "**Kapsam:** Beş Deniz\n**Yap:** z\n", encoding="utf-8")
+    monkeypatch.setattr(H, "YAN", yan)
+    s = H.yan_karakterler(300, "pirate pirate pirate Reinette Reinette")
+    assert [(b, [g["kod"] for g in gl]) for b, _, _, _, gl in s] == [
+        ("Reinette", ["REI1.1"]), ("Zümre: Korsanlar (Toplu Harita)", ["ZMR1.6"])]
+
+
+def test_gercek_haritada_basliksiz_kural_yok():
+    """Her ##### kurali, kendi '## ' bolumunde bir '### ' basliginin altinda olmali."""
+    if not H.YAN.exists():
+        return
+    import re
+    for bol in re.split(r"^## ", H.YAN.read_text(encoding="utf-8"), flags=re.M)[1:]:
+        assert not re.search(r"^##### ", bol.split("\n### ", 1)[0], re.M), bol.split("\n", 1)[0]
