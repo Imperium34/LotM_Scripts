@@ -1399,6 +1399,7 @@ class Terim:
     genis: bool = False
     zh_haric: list = field(default_factory=list)
     cevirmen_notu: str | None = None
+    bolgesel_kultur: str | None = None
     kardesler_tr: list = field(default_factory=list)
     kardesler_en: list = field(default_factory=list)
     ham: dict | None = None
@@ -1415,7 +1416,8 @@ class Terim:
     def yer(self) -> str:
         """Rapor icin okunabilir konum."""
         if self.mertebe_mi:
-            return f"{self.yol} S{self.seviye}"
+            temel = f"{self.yol} S{self.seviye}"
+            return f"{temel} · {self.bolgesel_kultur}" if self.bolgesel_kultur else temel
         return self.kategori or "ust duzey"
 
     @property
@@ -1553,13 +1555,67 @@ class YazmaReddedildi(ValueError):
     """Sozluk.yaz: dogrulayici uretilen metni reddetti; hicbir sey yazilmadi."""
 
 
-def _terim_kur(ham_girdi, ham_mertebe=None, kardesler=None, kardesler_en=None):
+def _bolgesel_listesi(ham_mertebe) -> list:
+    """mertebe.bolgesel tek sozluk ya da sozluk listesi olabilir."""
+    ham = ham_mertebe.get("bolgesel")
+    if isinstance(ham, dict):
+        return [ham]
+    if isinstance(ham, list):
+        return [b for b in ham if isinstance(b, dict)]
+    return []
+
+
+def _terim_kur(
+    ham_girdi,
+    ham_mertebe=None,
+    kardesler=None,
+    kardesler_en=None,
+    ham_bolgesel=None,
+):
     """
     Tek bir YAML dugumunden Terim uretir. kardesler / kardesler_en: ayni
     Yol'daki mertebelerin Turkce / Ingilizce adlari (terimin kendisi haric).
+    ham_bolgesel: mertebe.bolgesel altindaki tek bir alternatif ad kaydi.
     """
     kardesler = kardesler or []
     kardesler_en = kardesler_en or []
+
+    if ham_bolgesel is not None and ham_mertebe is not None:
+        isim = str(ham_bolgesel.get("isim", ""))
+        tr = parantezsiz(isim)
+        if not tr:
+            return None
+        en_ham = ingilizce_ayikla(isim)
+        en = en_ham.split("/")[0].strip() if en_ham else None
+        kendi_en = {x.strip() for x in (en_ham or "").split("/")}
+        yol_en_list = etiket_temizle(ham_girdi.get("ingilizce", ""))
+        zh, zh_kesin = zh_ayikla(ham_bolgesel.get("cince"))
+        sinir = ham_bolgesel.get("bolum_siniri")
+        if sinir is None:
+            sinir = ham_mertebe.get("bolum_siniri")
+        return Terim(
+            tr=tr,
+            en=en,
+            en_ham=en_ham,
+            zh=zh,
+            zh_kesin=zh_kesin,
+            kategori=ham_girdi.get("kategori", ""),
+            yol=ham_girdi.get("terim"),
+            yol_en=yol_en_list[0] if yol_en_list else None,
+            seviye=ham_mertebe.get("seviye"),
+            bolum_siniri=sinir,
+            ilk_gecis=ham_bolgesel.get("ilk_gecis"),
+            eski_karsiliklar=list(ham_bolgesel.get("eski_karsiliklar") or []),
+            arama_adi=list(ham_bolgesel.get("arama_adi") or []),
+            en_arama_adi=list(ham_bolgesel.get("en_arama_adi") or []),
+            genis=bool(ham_bolgesel.get("genis")),
+            zh_haric=_parcala_zh(ham_bolgesel.get("haric")),
+            cevirmen_notu=ham_bolgesel.get("cevirmen_notu"),
+            bolgesel_kultur=str(ham_bolgesel.get("kultur") or "") or "Alternatif İsim",
+            kardesler_tr=[k for k in kardesler if k != tr],
+            kardesler_en=[k for k in kardesler_en if k not in kendi_en],
+            ham=ham_bolgesel,
+        )
 
     if ham_mertebe is not None:
         isim = str(ham_mertebe.get("isim", ""))
@@ -1979,6 +2035,10 @@ def sozluk_yukle(yol=None, bicim_koru=False, kelimeler=False) -> Sozluk:
                 t = _terim_kur(girdi, m, kardesler, kardesler_en)
                 if t:
                     terimler.append(t)
+                for b in _bolgesel_listesi(m):
+                    bt = _terim_kur(girdi, m, kardesler, kardesler_en, ham_bolgesel=b)
+                    if bt:
+                        terimler.append(bt)
             ust = _terim_kur(girdi)  # Yol girdisinin kendisi de bir terim
             if ust:
                 terimler.append(ust)

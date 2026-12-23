@@ -74,3 +74,54 @@ def test_iki_denetleyici_ayni_bicimleri_kullanir(monkeypatch):
     (_s, _t, toplu, _d, eski), = TD.sweep_terimleri("en", "tr")[0]
     assert tek == toplu == ["Antigonus Ailesinin El Yazması", "El Yazması", "defter"]
     assert eski == {"defter"}
+
+
+def test_bolgesel_liste_ve_tek_kayit_yuklenir(tmp_path):
+    pytest.importorskip("yaml")
+    yol = tmp_path / "sozluk.yml"
+    yol.write_text(
+        "- terim: Denizci Yolu\n"
+        "  ingilizce: Sailor Pathway\n"
+        "  kategori: Aşkın Yolları\n"
+        "  mertebeler:\n"
+        "    - seviye: 9\n"
+        "      isim: Denizci (Sailor)\n"
+        "      cince: 水手\n"
+        "      bolum_siniri: 6\n"
+        "      bolgesel:\n"
+        "        - kultur: Kadim İsim\n"
+        "          isim: Deryakutlu (Keeper of the Seas)\n"
+        "          cince: 海眷者\n"
+        "        - kultur: Alternatif İsim\n"
+        "          isim: Test Adı (Test Name)\n"
+        "          cince: 测试名\n"
+        "          bolum_siniri: 42\n"
+        "          genis: true\n"
+        "    - seviye: 8\n"
+        "      isim: Hiddet Halkı (Folk of Rage)\n"
+        "      cince: 暴怒之民\n"
+        "      bolum_siniri: 65\n"
+        "      bolgesel:\n"
+        "        kultur: Kadim İsim\n"
+        "        isim: Fırtına Muhafızı (Guardian of the Storm)\n"
+        "        cince: 风暴守卫\n",
+        encoding="utf-8",
+    )
+    sozluk = lotm.sozluk_yukle(yol)
+    d = sozluk.ara("海眷者")
+    assert len(d) == 1
+    assert d[0].tr == "Deryakutlu"
+    assert d[0].en == "Keeper of the Seas"
+    assert d[0].zh == "海眷者"
+    assert d[0].bolum_siniri == 6
+    assert d[0].bolgesel_kultur == "Kadim İsim"
+    assert d[0].yer == "Denizci Yolu S9 · Kadim İsim"
+
+    t2, = sozluk.ara("测试名")
+    assert t2.bolum_siniri == 42
+    assert t2.genis is True
+
+    fm, = sozluk.ara("风暴守卫")
+    assert fm.tr == "Fırtına Muhafızı"
+    assert fm.bolum_siniri == 65
+
