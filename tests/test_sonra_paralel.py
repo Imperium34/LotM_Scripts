@@ -91,7 +91,7 @@ def kos(tmp_path, monkeypatch, ic_paralel, gecikme=0.05, hata=(), eski_birlestir
     olaylar, kilit = [], threading.Lock()
     ayni_anda = {"simdi": 0, "en_cok": 0}
 
-    def sahte_yurut(girdi, cikti, model, sure, araclar=None, motor="claude"):
+    def sahte_yurut(girdi, cikti, model, sure, araclar=None, motor="claude", *, adim=None):
         with kilit:
             ayni_anda["simdi"] += 1
             ayni_anda["en_cok"] = max(ayni_anda["en_cok"], ayni_anda["simdi"])

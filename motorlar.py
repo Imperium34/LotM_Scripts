@@ -23,6 +23,10 @@ Motorlar:
                  --effort yalniz LOTM_AGY_EFOR verilirse. LOTM_AGY_MODEL.
                  Arac izni ayarlanamaz: araclar istenirse claude'a duser.
 
+Seviyeler: LOTM_SEVIYE (orta/yuksek; takma adlar mid/high) ya da adim basina
+LOTM_SEVIYE_<ADIM> / VARSAYILAN_SEVIYE (MODELLER). LOTM_MODEL /
+LOTM_CODEX_MODEL / LOTM_AGY_MODEL acikca verilmisse seviye secimini ezer.
+
 Kota: KOTA_DOLU bu surecte kotasi dolan motorlar (LOTM_KOTA_DOLU ile ebeveynden
 gelir). Kotasi dolan motor bir daha cagrilmaz. Basilan 'HATA' / 'KOTA <motor>'
 satirlarini sonra.py'nin paralel ebeveyni kosu.log'da arar: degistirmeyin.
@@ -56,10 +60,14 @@ def _komut_bol(ortam_adi: str, varsayilan: str) -> list:
 
 
 def claude_komutu(
-    model: str | None, araclar: list | None = None, efor: str | None = None
+    model: str | None,
+    araclar: list | None = None,
+    efor: str | None = None,
+    *,
+    adim: str | None = None,
 ) -> list:
     komut = _komut_bol("LOTM_CLAUDE", "claude -p --output-format text")
-    model, varsayilan_efor = model_ve_efor("claude", model)
+    model, varsayilan_efor = model_ve_efor("claude", model, adim=adim)
     efor = varsayilan_efor if efor is None else efor
     if model:
         komut += ["--model", model]
@@ -106,6 +114,41 @@ AGY_MODEL = os.environ.get(
 )  # bos: agy'nin varsayilani ('agy models')
 CODEX_EFOR = os.environ.get("LOTM_CODEX_EFOR", "high")
 CODEX_MODEL = os.environ.get("LOTM_CODEX_MODEL", "")  # bos: codex'in varsayilani
+
+# Seviyeli model secimi (LOTM_SEVIYE / LOTM_SEVIYE_<ADIM>):
+# orta (sonnet / GPT-6.2-Sol / helium high), yuksek (opus / GPT-6.3-Astra / neon high).
+SEVIYELER = ("orta", "yuksek")
+SEVIYE_TAKMA = {"mid": "orta", "high": "yuksek"}
+MODELLER = {
+    "claude": {
+        "orta": "sonnet",
+        "yuksek": "opus",
+    },
+    "codex": {
+        "orta": "GPT-6.2-Sol",
+        "yuksek": "GPT-6.3-Astra",
+    },
+    "antigravity": {
+        "orta": "gemini-4-helium-high",
+        "yuksek": "gemini-4-neon-high",
+    },
+}
+
+# Adim basina varsayilan seviye (VARSAYILAN_MOTOR ile ayni duzen).
+# LOTM_SEVIYE_<ADIM> -> LOTM_SEVIYE -> VARSAYILAN_SEVIYE[adim].
+VARSAYILAN_SEVIYE = {
+    "okuma": "yuksek",
+    "okuma2": "orta",
+    "donem": "orta",
+    "sadakat": "orta",
+    "sadakat2": "orta",
+    "zh": "orta",
+    "duzeltme": "orta",
+    "triyaj": "yuksek",
+    "birlestir": "yuksek",
+    "cevir": "yuksek",
+    "sablon": "yuksek",
+}
 
 # Varsayilan motorlar: okuma/triyaj/birlestir claude; donem/sadakat/duzeltme
 # antigravity; cift sadakatte ikinci okuyucu (sadakat2) codex. Secilen CLI
@@ -160,6 +203,20 @@ def cikti_motoru(cikti: Path, varsayilan: str) -> str:
     return m.group(1) if m and m.group(1) in MOTORLAR else varsayilan
 
 
+def seviye_sec(adim: str, secimler: dict | None = None) -> str:
+    """Adim icin seviye secer: secimler[adim] -> LOTM_SEVIYE_<ADIM> -> LOTM_SEVIYE -> VARSAYILAN_SEVIYE[adim]."""
+    ham = (
+        (secimler or {}).get(adim)
+        or os.environ.get(f"LOTM_SEVIYE_{adim.upper()}")
+        or os.environ.get("LOTM_SEVIYE")
+        or VARSAYILAN_SEVIYE.get(adim, "yuksek")
+    )
+    secim = SEVIYE_TAKMA.get(ham.strip().lower(), ham.strip().lower())
+    if secim not in SEVIYELER:
+        raise SystemExit(f"bilinmeyen seviye: {ham} ({', '.join(SEVIYELER)})")
+    return secim
+
+
 def motor_sec(adim: str, secimler: dict | None = None) -> str:
     m = (
         (secimler or {}).get(adim)
@@ -179,9 +236,10 @@ def codex_komutu(
     *,
     model: str | None = None,
     sandbox: str = "read-only",
+    adim: str | None = None,
 ) -> list:
     komut = _komut_bol("LOTM_CODEX", "codex exec --ephemeral")
-    varsayilan_model, efor = model_ve_efor("codex")
+    varsayilan_model, efor = model_ve_efor("codex", adim=adim)
     secilen_model = model or varsayilan_model
     komut += [
         "-",
@@ -204,6 +262,7 @@ def agy_komutu(
     *,
     model: str | None = None,
     yazma_dizini: Path | None = None,
+    adim: str | None = None,
 ) -> list:
     komut = _komut_bol(*MOTOR_KOMUTU["antigravity"])
     if yazma_dizini is not None:
@@ -215,7 +274,7 @@ def agy_komutu(
             komut += ["--mode", "accept-edits"]
     if ayarlar:  # 1 Ara: --settings yalniz bu oturum icin, kaydedilmez (izin kurallari)
         komut += ["--settings", json.dumps(ayarlar, ensure_ascii=False)]
-    varsayilan_model, efor = model_ve_efor("antigravity")
+    varsayilan_model, efor = model_ve_efor("antigravity", adim=adim)
     secilen_model = model or varsayilan_model
     if efor:
         komut += ["--effort", efor]
@@ -257,19 +316,56 @@ def agy_komutu(
     return komut + [f"-p={istem}"]
 
 
-def model_ve_efor(motor: str, model: str | None = None) -> tuple[str, str]:
+def seviye_modeli(
+    motor: str, seviye: str | None = None, *, adim: str | None = None
+) -> str:
+    """Seviye adina (orta/yuksek; mid/high) gore motorun model adini dondurur.
+    seviye verilmezse LOTM_SEVIYE_<ADIM> -> LOTM_SEVIYE -> VARSAYILAN_SEVIYE[adim] bakilir."""
+    if seviye is None:
+        ham = (
+            (os.environ.get(f"LOTM_SEVIYE_{adim.upper()}") if adim else None)
+            or os.environ.get("LOTM_SEVIYE", "")
+            or (VARSAYILAN_SEVIYE.get(adim, "") if adim else "")
+        )
+    else:
+        ham = seviye
+    secim = ham.strip().lower()
+    if not secim:
+        return ""
+    secim = SEVIYE_TAKMA.get(secim, secim)
+    if secim not in SEVIYELER:
+        raise ValueError(f"bilinmeyen seviye: {secim} ({', '.join(SEVIYELER)})")
+    return MODELLER[motor][secim]
+
+
+def model_ve_efor(
+    motor: str,
+    model: str | None = None,
+    *,
+    seviye: str | None = None,
+    adim: str | None = None,
+) -> tuple[str, str]:
     if motor == "claude":
-        return (
-            model or os.environ.get("LOTM_MODEL", VARSAYILAN_MODEL),
-            os.environ.get("LOTM_EFOR", VARSAYILAN_EFOR),
-        )
+        if model:
+            secilen = model
+        elif "LOTM_MODEL" in os.environ:
+            secilen = os.environ["LOTM_MODEL"]
+        else:
+            secilen = seviye_modeli("claude", seviye, adim=adim) or VARSAYILAN_MODEL
+        return secilen, os.environ.get("LOTM_EFOR", VARSAYILAN_EFOR)
     if motor == "codex":
-        return os.environ.get("LOTM_CODEX_MODEL", CODEX_MODEL), os.environ.get(
-            "LOTM_CODEX_EFOR", CODEX_EFOR
+        secilen = (
+            os.environ["LOTM_CODEX_MODEL"]
+            if "LOTM_CODEX_MODEL" in os.environ
+            else (seviye_modeli("codex", seviye, adim=adim) or CODEX_MODEL)
         )
-    return os.environ.get("LOTM_AGY_MODEL", AGY_MODEL), os.environ.get(
-        "LOTM_AGY_EFOR", AGY_EFOR
+        return secilen, os.environ.get("LOTM_CODEX_EFOR", CODEX_EFOR)
+    secilen = (
+        os.environ["LOTM_AGY_MODEL"]
+        if "LOTM_AGY_MODEL" in os.environ
+        else (seviye_modeli("antigravity", seviye, adim=adim) or AGY_MODEL)
     )
+    return secilen, os.environ.get("LOTM_AGY_EFOR", AGY_EFOR)
 
 
 def etkin_motor(motor: str, araclar=None) -> str:
@@ -288,11 +384,12 @@ def cevap_ayari(
     *,
     sistem: str = "",
     araclar=None,
+    adim: str | None = None,
 ) -> dict:
     motor = etkin_motor(motor, araclar)
-    model, efor = model_ve_efor(motor, model)
+    model, efor = model_ve_efor(motor, model, adim=adim)
     komut = (
-        claude_komutu(model, araclar)
+        claude_komutu(model, araclar, adim=adim)
         if motor == "claude"
         else _komut_bol(*MOTOR_KOMUTU[motor])
     )
@@ -379,6 +476,7 @@ def calistir(
     motor_model: str | None = None,
     codex_sandbox: str = "read-only",
     agy_yazma_dizini: Path | None = None,
+    adim: str | None = None,
 ) -> Sonuc:
     """Taze bir oturum. model, ek_argumanlar ve oturum yalniz claude icindir.
 
@@ -413,7 +511,7 @@ def calistir(
         if motor == "codex":
             son.unlink(missing_ok=True)
             p = subprocess.run(
-                codex_komutu(son, model=motor_model, sandbox=codex_sandbox),
+                codex_komutu(son, model=motor_model, sandbox=codex_sandbox, adim=adim),
                 input=metin,
                 capture_output=True,
                 text=True,
@@ -431,6 +529,7 @@ def calistir(
                         ayarlar=agy_ayarlar,
                         model=motor_model,
                         yazma_dizini=agy_yazma_dizini,
+                        adim=adim,
                     ),
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
@@ -445,7 +544,7 @@ def calistir(
                     pass
         else:
             p = claude_calistir(
-                claude_komutu(motor_model or model, araclar)
+                claude_komutu(motor_model or model, araclar, adim=adim)
                 + (["--session-id", oturum] if oturum else [])
                 + list(ek_argumanlar or []),
                 metin,
@@ -509,6 +608,12 @@ __all__ = [
     "AGY_MODEL",
     "CODEX_EFOR",
     "CODEX_MODEL",
+    "SEVIYELER",
+    "SEVIYE_TAKMA",
+    "MODELLER",
+    "VARSAYILAN_SEVIYE",
+    "seviye_sec",
+    "seviye_modeli",
     "VARSAYILAN_MOTOR",
     "ikinci_motor",
     "cikti_motoru",

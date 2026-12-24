@@ -674,9 +674,9 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
         for c_yol, mt in hedefler:
             ad = "okuma" if c_yol == cikti else "okuma2"
             model_acik = ad in acik or bool(os.environ.get(f"LOTM_MOTOR_{ad.upper()}"))
-            if (not S.model_guncel(girdi, c_yol, mt, a.model, acik_motor=model_acik)
+            if (not S.model_guncel(girdi, c_yol, mt, a.model, acik_motor=model_acik, adim=ad)
                     or not okuma_bicimi_gecerli(c_yol.read_text(encoding="utf-8"))):
-                if not S.yurut(girdi, c_yol, a.model, a.sure, None, mt):
+                if not S.yurut(girdi, c_yol, a.model, a.sure, None, mt, adim=ad):
                     basarisiz.append(c_yol.name)
         if basarisiz:
             return 1, f"HATA: okuma çalışmadı ({', '.join(basarisiz)})"
@@ -711,8 +711,8 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
             zh_motor = motorlar.motor_sec("zh", motor_secimleri)
             if otomatik:
                 model_acik = "zh" in acik or bool(os.environ.get("LOTM_MOTOR_ZH"))
-                if not S.model_guncel(zh_girdi, zh_cikti, zh_motor, a.model, acik_motor=model_acik):
-                    if not S.yurut(zh_girdi, zh_cikti, a.model, a.sure, None, zh_motor):
+                if not S.model_guncel(zh_girdi, zh_cikti, zh_motor, a.model, acik_motor=model_acik, adim="zh"):
+                    if not S.yurut(zh_girdi, zh_cikti, a.model, a.sure, None, zh_motor, adim="zh"):
                         return 1, "HATA: ZH kontrolü çalışmadı"
             zh_not = f"zh {S.durum(zh_girdi, zh_cikti)}"
 

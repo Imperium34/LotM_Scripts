@@ -382,7 +382,7 @@ def main(argv=None) -> int:
     motor = M.motor_sec("cevir", {"cevir": a.motor} if a.motor else None)
     sistem = cekirdek.read_text(encoding="utf-8")
     gonder = metin if motor == "claude" else sistem.rstrip() + "\n\n---\n\n" + metin + TEK_KOPYA_NOTU
-    ayarlar = M.cevap_ayari(metin, gonder, motor, a.model, sistem=sistem)
+    ayarlar = M.cevap_ayari(metin, gonder, motor, a.model, sistem=sistem, adim="cevir")
     eski_ayar = M.ayar_oku(ham)
     # Elle kaydedilen eski çıktılar çalışmaya devam eder; açık bir model/efor
     # seçimi varsa hangi ayarla üretildiği bilinmeyen çıktı kullanılmaz.
@@ -419,7 +419,7 @@ def main(argv=None) -> int:
             print(f"çeviri: {motor_adi(motor, a.model)} ...", flush=True)
         t0 = time.time()
         M.ayar_yaz(ham, {})
-        q = M.calistir(gonder, motor, a.model, a.sure, cwd=klasor, ek_argumanlar=ek, gecici=ham)
+        q = M.calistir(gonder, motor, a.model, a.sure, cwd=klasor, ek_argumanlar=ek, gecici=ham, adim="cevir")
         if not q.ok:
             return 1
         if cekirdek.read_text(encoding="utf-8") != sistem:

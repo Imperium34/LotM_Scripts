@@ -344,11 +344,13 @@ def model_girdisi(girdi: str, araclar=None) -> str:
 
 
 def model_guncel(girdi: Path, cikti: Path, motor: str, model: str | None,
-                 araclar=None, *, acik_motor=False) -> bool:
+                 araclar=None, *, acik_motor=False, adim: str | None = None) -> bool:
     if not girdi.is_file() or durum(girdi, cikti) != "TAMAM":
         return False
     metin = girdi.read_text(encoding="utf-8")
-    beklenen = motorlar.cevap_ayari(metin, model_girdisi(metin, araclar), motor, model, araclar=araclar)
+    beklenen = motorlar.cevap_ayari(
+        metin, model_girdisi(metin, araclar), motor, model, araclar=araclar, adim=adim
+    )
     ayar = motorlar.ayar_oku(cikti)
     if ayar is not None:
         return ayar == beklenen
@@ -2147,18 +2149,19 @@ MOTOR_IST = Path(os.environ.get("LOTM_MOTOR_IST") or KOK / "Tools" / "karar_moto
 
 
 def yurut(girdi: Path, cikti: Path, model: str | None, sure: int,
-          araclar: list | None = None, motor: str = "claude") -> bool:
+          araclar: list | None = None, motor: str = "claude",
+          *, adim: str | None = None) -> bool:
     """Taze bir oturum: girdi dosyasi modele, cevap ciktiya. Hata olursa cikti yazilmaz."""
     print(f"  {motor}: {girdi.name} -> {cikti.name} ...", flush=True)
     girdi_metni = girdi.read_text(encoding="utf-8")
     metin_girdi = model_girdisi(girdi_metni, araclar)
-    ayar = motorlar.cevap_ayari(girdi_metni, metin_girdi, motor, model, araclar=araclar)
+    ayar = motorlar.cevap_ayari(girdi_metni, metin_girdi, motor, model, araclar=araclar, adim=adim)
     cikti.parent.mkdir(parents=True, exist_ok=True)
     motorlar.ayar_yaz(cikti, {})
     # kota=KOTA_DOLU: sonra'nin adi uzerinden (testler S.KOTA_DOLU'yu degistirebilir)
     bas = time.time()
     s = motorlar.calistir(metin_girdi, motor, model, sure, araclar, cwd=BETIKLER,
-                          gecici=cikti, kota=KOTA_DOLU)
+                          gecici=cikti, kota=KOTA_DOLU, adim=adim)
     sure_dk = f"{(time.time() - bas) / 60:.1f} dk"
     if not s.ok:
         if not s.kota and HIZ_SINIRI.search(s.hata or ""):
@@ -2651,9 +2654,11 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
         motor = motor_sec(adim, motor_secimleri)
         for girdi, cikti in ciftler:
             m = cikti_motoru(cikti, motor)
-            if a.bastan or not model_guncel(girdi, cikti, m, a.model):
+            ad = adim if cikti_motoru(cikti, "") == "" else adim + "2"
+            if a.bastan or not model_guncel(girdi, cikti, m, a.model, adim=ad):
                 cagrilar.ekle("kiyas", cikti,
-                              lambda g=girdi, c=cikti, mt=m: yurut(g, c, a.model, a.sure, None, mt))
+                              lambda g=girdi, c=cikti, mt=m, ad_=ad: yurut(
+                                  g, c, a.model, a.sure, None, mt, adim=ad_))
     try:
         for adim in sira:
             if adim == "sadakat":
@@ -2695,10 +2700,10 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
                     ad = adim if cikti_motoru(cikti, "") == "" else adim + "2"
                     model_acik = ad in acik_motor or bool(os.environ.get(f"LOTM_MOTOR_{ad.upper()}"))
                     if a.bastan or not model_guncel(girdi, cikti, hedef_motor, a.model,
-                                                    araclar, acik_motor=model_acik):
+                                                    araclar, acik_motor=model_acik, adim=ad):
                         cagrilar.ekle(adim, cikti,
-                                      lambda g=girdi, c=cikti, m=hedef_motor, ar=araclar:
-                                      yurut(g, c, a.model, a.sure, ar, m))
+                                      lambda g=girdi, c=cikti, m=hedef_motor, ar=araclar, ad_=ad:
+                                      yurut(g, c, a.model, a.sure, ar, m, adim=ad_))
             if kor and adim == "sadakat":
                 kor_sadakat, _ = kor.sadakat(hazir_okumalar)
                 if cift:

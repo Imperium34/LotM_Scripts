@@ -194,3 +194,113 @@ def test_model_param_codex_agy_ve_dususte_sizmaz(tmp_path, monkeypatch):
     assert s.ok and s.motor == "claude"
     assert "gemini-pro" not in claude_args.read_text()
 
+
+def test_seviye_model_secimi_ve_override(monkeypatch):
+    import pytest
+
+    for deg in (
+        "LOTM_MODEL",
+        "LOTM_CODEX_MODEL",
+        "LOTM_AGY_MODEL",
+        "LOTM_SEVIYE",
+        "LOTM_SEVIYE_SADAKAT",
+        "LOTM_SEVIYE_OKUMA",
+    ):
+        monkeypatch.delenv(deg, raising=False)
+
+    # Bos seviye (adim olmadan) mevcut varsayilanlari korur
+    assert M.model_ve_efor("claude")[0] == M.VARSAYILAN_MODEL
+    assert M.model_ve_efor("codex")[0] == M.CODEX_MODEL
+    assert M.model_ve_efor("antigravity")[0] == M.AGY_MODEL
+
+    # Adim basina varsayilanlar (VARSAYILAN_SEVIYE)
+    assert M.seviye_sec("okuma") == "yuksek"
+    assert M.seviye_sec("sadakat") == "orta"
+    assert M.seviye_sec("sadakat2") == "orta"
+    assert M.seviye_sec("birlestir") == "yuksek"
+    assert M.model_ve_efor("claude", adim="okuma")[0] == "opus"
+    assert M.model_ve_efor("codex", adim="sadakat")[0] == "GPT-6.2-Sol"
+    assert M.model_ve_efor("antigravity", adim="sadakat2")[0] == "gemini-4-helium-high"
+
+    # LOTM_SEVIYE_<ADIM> genel LOTM_SEVIYE'yi ve varsayilani ezer
+    monkeypatch.setenv("LOTM_SEVIYE", "orta")
+    monkeypatch.setenv("LOTM_SEVIYE_SADAKAT", "yuksek")
+    assert M.seviye_sec("okuma") == "orta"
+    assert M.seviye_sec("sadakat") == "yuksek"
+    assert M.model_ve_efor("codex", adim="sadakat")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("claude", adim="okuma")[0] == "sonnet"
+
+    # secimler sozlugu ortam degiskenlerini ezer
+    assert M.seviye_sec("sadakat", {"sadakat": "mid"}) == "orta"
+    monkeypatch.delenv("LOTM_SEVIYE_SADAKAT", raising=False)
+
+    # orta / mid
+    monkeypatch.setenv("LOTM_SEVIYE", "orta")
+    assert M.model_ve_efor("claude")[0] == "sonnet"
+    assert M.model_ve_efor("codex")[0] == "GPT-6.2-Sol"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-4-helium-high"
+
+    monkeypatch.setenv("LOTM_SEVIYE", "mid")
+    assert M.model_ve_efor("claude")[0] == "sonnet"
+    assert M.model_ve_efor("codex")[0] == "GPT-6.2-Sol"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-4-helium-high"
+
+    # yuksek / high
+    monkeypatch.setenv("LOTM_SEVIYE", "yuksek")
+    assert M.model_ve_efor("claude")[0] == "opus"
+    assert M.model_ve_efor("codex")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-4-neon-high"
+
+    monkeypatch.setenv("LOTM_SEVIYE", "high")
+    assert M.model_ve_efor("claude")[0] == "opus"
+    assert M.model_ve_efor("codex")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-4-neon-high"
+
+    # Motor basina acik ortam degiskeni (bos dize dahil) seviyeyi ezer
+    monkeypatch.setenv("LOTM_SEVIYE", "orta")
+    monkeypatch.setenv("LOTM_MODEL", "")
+    monkeypatch.setenv("LOTM_CODEX_MODEL", "GPT-6.3-Astra")
+    monkeypatch.setenv("LOTM_AGY_MODEL", "gemini-4-neon-high")
+    assert M.model_ve_efor("claude")[0] == ""
+    assert M.model_ve_efor("codex")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-4-neon-high"
+
+    # Bilinmeyen seviye hata verir (astra kaldirildi)
+    with pytest.raises(ValueError):
+        M.seviye_modeli("claude", "bilinmeyen")
+    with pytest.raises(ValueError):
+        M.seviye_modeli("codex", "astra")
+    with pytest.raises(SystemExit):
+        M.seviye_sec("okuma", {"okuma": "bilinmeyen"})
+
+
+def test_adim_calistir_ve_cevap_ayari_ile_uygulanir(tmp_path, monkeypatch):
+    for deg in (
+        "LOTM_MODEL",
+        "LOTM_CODEX_MODEL",
+        "LOTM_AGY_MODEL",
+        "LOTM_SEVIYE",
+        "LOTM_SEVIYE_SADAKAT",
+        "LOTM_SEVIYE_SADAKAT2",
+        "LOTM_SEVIYE_OKUMA",
+    ):
+        monkeypatch.delenv(deg, raising=False)
+
+    claude_args = _claude(tmp_path, monkeypatch)
+    codex_args = _codex(tmp_path, monkeypatch)
+    agy_args = _agy(tmp_path, monkeypatch)
+
+    assert M.calistir("g", "claude", sure=30, cwd=tmp_path, kota={}, adim="okuma").ok
+    assert "--model opus" in claude_args.read_text()
+
+    assert M.calistir("g", "codex", sure=30, cwd=tmp_path, kota={}, adim="sadakat").ok
+    assert "-m GPT-6.2-Sol" in codex_args.read_text()
+
+    assert M.calistir("g", "antigravity", sure=30, cwd=tmp_path, kota={}, adim="sadakat2").ok
+    assert "--model gemini-4-helium-high" in agy_args.read_text()
+
+    assert M.cevap_ayari("g", "g", "codex", None, adim="sadakat")["model"] == "GPT-6.2-Sol"
+    assert M.cevap_ayari("g", "g", "antigravity", None, adim="sadakat2")["model"] == "gemini-4-helium-high"
+    assert M.cevap_ayari("g", "g", "claude", None, adim="okuma")["model"] == "opus"
+
+

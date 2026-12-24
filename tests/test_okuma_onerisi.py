@@ -83,7 +83,7 @@ def hat(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "motor_sec", lambda adim, sec=None: "claude")
     cagri, bozuk = [], set()
 
-    def yurut(girdi, cikti, model, sure, araclar=None, motor="claude"):
+    def yurut(girdi, cikti, model, sure, araclar=None, motor="claude", *, adim=None):
         kol = "kor" if cikti.parent.name == "kiyas" else "asil"
         cagri.append((kol, cikti.name))
         if (kol, cikti.name) in bozuk:
@@ -103,7 +103,7 @@ def hat(tmp_path, monkeypatch):
         cikti.write_text(metin, encoding="utf-8")
         S.motorlar.ayar_yaz(cikti, S.motorlar.cevap_ayari(
             girdi.read_text(encoding="utf-8"), S.model_girdisi(girdi.read_text(encoding="utf-8"), araclar),
-            motor, model, araclar=araclar))
+            motor, model, araclar=araclar, adim=adim))
         return True
     monkeypatch.setattr(S, "yurut", yurut)
 
