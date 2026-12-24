@@ -98,9 +98,12 @@ def test_kullanim_kalan_kotalar_ve_yenilenme(kullanim_calistir):
     assert "%87,5 kaldı" in claude and "Fable" in claude and "%0 kaldı" in claude
     assert codex.count("%77 kaldı") == 1 and "Spark · Haftalık" in codex
     assert "Gemini Models · Haftalık" in agy and "%94 kaldı" in agy
-    assert "Claude and GPT models · 5 saat" in agy and "%0 kaldı" in agy
+    assert "Claude and GPT" not in agy
     assert "%100 kaldı" not in agy
     assert sonuc.stdout.count("2030-01-01 00:00 UTC") == 3
+    # Yenilenme uzaktaysa eşit harcama işareti çubuğun sonunda durur.
+    assert "█" * 19 + "┃" in agy
+    assert "░" * 20 in claude  # %0, yenilenme yok: işaretsiz boş çubuk
 
 
 def test_kullanim_kismi_sonuc_ve_eski_agy(kullanim_calistir, tmp_path):

@@ -613,7 +613,7 @@ adim_sapka() {
 }
 
 adim_toplu() {
-  mavi "[7/10] Terim tutarliligi (sozluk + words.md, yayimlanmis bolumler)..."
+  mavi "[7/10] Terim tutarliligi (sözlük + words.md, yerel bölüm dosyaları)..."
   # --kaynak ikisi: Cincesi girilmis terim Cince anahtarla (kesin), girilmemis
   # olan Ingilizceyle taranir; tek tablo. Tablonun basi duzeltme sirasidir.
   local kod=0

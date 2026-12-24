@@ -1794,6 +1794,8 @@ def _madde_zh(kalan: str) -> list:
         # 罗塞尔·古斯塔夫 -> 罗塞尔古斯塔夫, metinde hic gecmeyen bir dize.
         bas = re.split(r"[;；]", ic, maxsplit=1)[0]
         if not _CJK.search(bas):
+            if re.search(r"çincede\s+ad\s+yok|çince\s+(?:ad|başlık)\s+yok", tr_kucult(ic)):
+                return []
             bas = ic
         out = []
         for parca in re.split(r"[/,，、]", bas):

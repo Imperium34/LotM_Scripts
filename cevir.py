@@ -311,7 +311,7 @@ def tarih_ver(dosya: Path, ceviri: bytes, anlik: dict) -> bytes:
     kunye, _, yeni = degisen[0]
     kunye.tarih = yeni
     kunye.tarih_ham = yeni.strftime(TA._TARIH_BICIMI)
-    hatalar = [f"{no:04d}.md: {mesaj}" for agirlik, no, mesaj, _ in TD.denetle(ks, takvim)
+    hatalar = [f"{no:04d}.md: {mesaj}" for agirlik, no, mesaj, _ in TD.denetle(ks, takvim, bicim_zorunlu=True)
                if agirlik == "hata"]
     if hatalar:
         raise TD.TakvimHatasi("; ".join(hatalar))

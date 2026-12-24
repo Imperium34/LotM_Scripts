@@ -363,7 +363,7 @@ def yazilanlar(metin: str) -> list:
         out.append({"k": f"U{u['i']}", "i": u["i"], "tur": "uyg", "bolum": u.get("bolum"),
                     "p": u["p"], "sinif": "UYGULANDI",
                     "kural": u["kural"], "katman": "0. Uygulananlar", "kaynak": u["kaynak"],
-                    "otomatik": u["otomatik"], "geri": bool(u["geri"]), "geri_var": u["geri"] is not None,
+                    "otomatik": u["otomatik"], "varsayilan": u["varsayilan"], "geri": bool(u["geri"]), "geri_var": u["geri"] is not None,
                     "eski": u["eski"], "yeni": u["yeni"], "neden": "", "ekler": [],
                     "kabul": False, "ret": False, "hep": False})
     return out
@@ -745,14 +745,14 @@ function goster(){
   const bt=x.bolum!=null?`Ch_${x.bolum} ¶${x.p}`:`¶${x.p}`;
   const secim=x===m?"su":"";
   return karar(x)?`<span class="${x.kabul?"k":x.ret?"r":""} ${bekleyen(x)?"on":""} ${secim}" data-i="${i}" title="${esc(bt)}">K${x.k}</span>`
-   :`<span class="u ${x.otomatik?"o":""} ${x.geri?"g":""} ${secim}" data-i="${i}" title="${esc(bt)} · ${x.otomatik?"otomatik":"kesin"}">${x.k}</span>`;
+   :`<span class="u ${x.otomatik?"o":""} ${x.geri?"g":""} ${secim}" data-i="${i}" title="${esc(bt)} · ${x.varsayilan?"sorulmadı":x.otomatik?"otomatik":"kesin"}">${x.k}</span>`;
  }).join("");
  if(!m){$("kart").textContent="Bu süzgeçte madde yok.";return}
  let tr=esc(m.tr); const ip=esc(((karar(m)?m.eski:m.yeni)||"").slice(0,60));
  if(ip&&tr.includes(ip)) tr=tr.replace(ip,()=>`<mark>${ip}</mark>`);
  const bRozet=m.bolum!=null?`<span><strong>Ch_${m.bolum}</strong></span>`:"";
  if(!karar(m)){$("kart").innerHTML=`<div class="ust"><span>${m.k}</span>${bRozet}<span>¶${esc(m.p)}${m.hizalama_grup?` · hizalama ¶${m.hizalama_grup}`:""}</span>
- <span>${m.otomatik?"otomatik uygulandı":"kesin, uygulandı"}</span><span>${esc(m.kaynak)}</span><span>${sira+1}/${g.length}</span></div>
+ <span>${m.varsayilan?"sorulmadan uygulandı":m.otomatik?"otomatik uygulandı":"kesin, uygulandı"}</span><span>${esc(m.kaynak)}</span><span>${sira+1}/${g.length}</span></div>
  <div class="kural">${esc(m.kural)}</div>
  <div class="satir sx"><span class="etiket">✗</span>${parcalar(m.fark_eski)}</div>
  <div class="satir sy"><span class="etiket">✓</span>${parcalar(m.fark_yeni)}</div>

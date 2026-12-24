@@ -251,9 +251,40 @@ def durumu_yaz(b: sonra.Bolum, *, denetim: bool) -> None:
         print(f"{'Denetim komutu':14}  ./calistir.sh bolum {no}")
 
 
-def okuma_ozeti() -> None:
-    """Elle okuma kaydı varsa kaldığın yeri ve yayımı yaklaşan okunmamışları göster."""
-    satirlar = okundu.ozet_satirlari()
+def _inceleme_hazir(no: int) -> bool:
+    yol = inceleme_sunucu.Kip("sonra").yol(no)
+    return bool(_oku(yol).strip()) and not otomatik_gunluk(yol.resolve()).is_file()
+
+
+def son_asamalar() -> list[tuple[list[str], int]]:
+    """Şablonu, çevirisi ve inceleme raporu hazır olan en yüksek bölümler.
+
+    Aynı bölümde buluşan aşamalar tek satırda birleşir."""
+    olcutler = (
+        ("şablon", lambda no: (once.SABLONLAR / f"Ch_{no}.md").is_file()),
+        ("çeviri", lambda no: sonra.Bolum(no, parti_boyu=6000).dosya.is_file()),
+        ("inceleme raporu", _inceleme_hazir),
+    )
+    gruplar: dict[int, list[str]] = {}
+    for ad, var_mi in olcutler:
+        no = next((n for n in range(lotm.SON_BOLUM, 0, -1) if var_mi(n)), None)
+        if no is not None:
+            gruplar.setdefault(no, []).append(ad)
+    return [(adlar, no) for no, adlar in gruplar.items()]
+
+
+def _birlestir(adlar: list[str]) -> str:
+    return adlar[0] if len(adlar) == 1 else ", ".join(adlar[:-1]) + " ve " + adlar[-1]
+
+
+def son_satirlari() -> list[str]:
+    return [f"Son {_birlestir(adlar)}: {no}" for adlar, no in son_asamalar()]
+
+
+def okuma_ozeti(*, okuma: bool = True) -> None:
+    """Son aşamaları, elle okuma kaydı varsa kaldığın yeri ve yayımı yaklaşan
+    okunmamışları göster."""
+    satirlar = son_satirlari() + (okundu.ozet_satirlari() if okuma else [])
     if satirlar:
         print("\n" + "\n".join(satirlar))
 
@@ -282,6 +313,7 @@ def main(argv=None) -> int:
         if not 1 <= no <= lotm.SON_BOLUM:
             ap.error(f"bölüm numarası 1–{lotm.SON_BOLUM} arasında olmalı")
         durumu_yaz(sonra.Bolum(no, parti_boyu=6000), denetim=True)
+        okuma_ozeti(okuma=False)  # bölümün kendi elle okuma satırı zaten var
     return 0
 
 

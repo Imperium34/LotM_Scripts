@@ -35,24 +35,48 @@ def _kalan(kullanilan):
     return None
 
 
-def _yenilenme(deger):
+def _tarih(deger):
     try:
         if isinstance(deger, str):
             tarih = datetime.fromisoformat(deger.replace("Z", "+00:00"))
         elif type(deger) in (int, float) and deger > 0:
             tarih = datetime.fromtimestamp(deger, timezone.utc)
         else:
-            return ""
-        return tarih.astimezone().strftime("%Y-%m-%d %H:%M %Z")
+            return None
+        return tarih if tarih.tzinfo else tarih.astimezone()
     except (OSError, OverflowError, ValueError):
-        return ""
+        return None
 
 
-def _satir(ad, kalan, yenilenme):
-    tarih = _yenilenme(yenilenme)
+SAAT5 = 5 * 3600
+HAFTA = 7 * 24 * 3600
+CUBUK = 20
+
+
+def _tempo(tarih, pencere):
+    """Eşit hızla harcansaydı şu an kalacak yüzde (pencere saniye)."""
+    if tarih is None or not pencere:
+        return None
+    kalan_sn = (tarih - datetime.now(timezone.utc)).total_seconds()
+    return min(100.0, max(0.0, 100 * kalan_sn / pencere))
+
+
+def _cubuk(kalan, tempo):
+    """Dolu kısım kalan kota; ┃ eşit harcamada olunacak yer."""
+    dolu = round(kalan / 100 * CUBUK)
+    hucreler = ["█"] * dolu + ["░"] * (CUBUK - dolu)
+    if tempo is not None:
+        hucreler[min(CUBUK - 1, round(tempo / 100 * CUBUK))] = "┃"
+    return "".join(hucreler)
+
+
+def _satir(ad, kalan, yenilenme, pencere=None):
+    tarih = _tarih(yenilenme)
     yuzde = f"%{kalan:.1f}".removesuffix(".0").replace(".", ",")
-    metin = f"  {ad:<36} {yuzde:>6} kaldı"
-    return f"{metin}  |  Yenilenme {tarih}" if tarih else metin
+    metin = f"  {ad:<36} {_cubuk(kalan, _tempo(tarih, pencere))} {yuzde:>6} kaldı"
+    if tarih is None:
+        return metin
+    return f"{metin}  |  Yenilenme {tarih.astimezone().strftime('%Y-%m-%d %H:%M %Z')}"
 
 
 def _json_akisi(fd):
@@ -127,19 +151,19 @@ def claude():
         raise KotaHatasi("Bu giriş yöntemi abonelik kotasını göstermiyor")
     kotalar = _nesne(veri.get("rate_limits"))
     pencereler = [
-        ("5 saat", _nesne(kotalar.get("five_hour"))),
-        ("Haftalık · Tüm modeller", _nesne(kotalar.get("seven_day"))),
-        ("Haftalık · Opus", _nesne(kotalar.get("seven_day_opus"))),
-        ("Haftalık · Sonnet", _nesne(kotalar.get("seven_day_sonnet"))),
-        ("Haftalık · OAuth uygulamaları", _nesne(kotalar.get("seven_day_oauth_apps"))),
+        ("5 saat", _nesne(kotalar.get("five_hour")), SAAT5),
+        ("Haftalık · Tüm modeller", _nesne(kotalar.get("seven_day")), HAFTA),
+        ("Haftalık · Opus", _nesne(kotalar.get("seven_day_opus")), HAFTA),
+        ("Haftalık · Sonnet", _nesne(kotalar.get("seven_day_sonnet")), HAFTA),
+        ("Haftalık · OAuth uygulamaları", _nesne(kotalar.get("seven_day_oauth_apps")), HAFTA),
     ]
     pencereler.extend(
-        (f"Haftalık · {pencere['display_name']}", pencere)
+        (f"Haftalık · {pencere['display_name']}", pencere, HAFTA)
         for pencere in _nesneler(kotalar.get("model_scoped")) if pencere.get("display_name")
     )
     return [
-        _satir(ad, kalan, pencere.get("resets_at"))
-        for ad, pencere in pencereler
+        _satir(ad, kalan, pencere.get("resets_at"), sure)
+        for ad, pencere, sure in pencereler
         if (kalan := _kalan(pencere.get("utilization"))) is not None
     ]
 
@@ -176,10 +200,12 @@ def codex():
             kalan = _kalan(pencere.get("usedPercent"))
             if kalan is None:
                 continue
-            ad = _sure_adi(pencere.get("windowDurationMins"), varsayilan)
+            dakika = pencere.get("windowDurationMins")
+            ad = _sure_adi(dakika, varsayilan)
             if kimlik != "codex":
                 ad = f"{kota.get('limitName') or kimlik} · {ad}"
-            satirlar.append(_satir(ad, kalan, pencere.get("resetsAt")))
+            sure = dakika * 60 if type(dakika) is int and dakika > 0 else None
+            satirlar.append(_satir(ad, kalan, pencere.get("resetsAt"), sure))
     return satirlar
 
 
@@ -203,6 +229,9 @@ def antigravity():
     satirlar = []
     for grup in _nesneler(gruplar):
         grup_adi = grup.get("name") or "Kota"
+        # Antigravity'deki Claude/GPT kotası kullanılmıyor; yalnız Gemini kalsın.
+        if grup_adi.lower().startswith(("claude", "gpt")):
+            continue
         for pencere in _nesneler(grup.get("buckets")):
             kalan = pencere.get("remaining_fraction")
             if pencere.get("disabled") or type(kalan) not in (int, float) or not 0 <= kalan <= 1:
@@ -212,7 +241,8 @@ def antigravity():
             if isinstance(tur, str):
                 sure = {"5h": "5 saat", "weekly": "Haftalık"}.get(tur, sure or tur)
             ad = f"{grup_adi} · {sure}" if sure else grup_adi
-            satirlar.append(_satir(ad, 100 * kalan, pencere.get("reset_time")))
+            uzunluk = {"5h": SAAT5, "weekly": HAFTA}.get(tur)
+            satirlar.append(_satir(ad, 100 * kalan, pencere.get("reset_time"), uzunluk))
     return satirlar
 
 

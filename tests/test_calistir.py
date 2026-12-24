@@ -755,3 +755,26 @@ def test_durum_numarasiz_ilk_eksik_ceviriyi_bulur(tmp_path, betikler):
     assert sonuc.returncode == 0, sonuc.stderr
     assert "# Bölüm 2\n" in sonuc.cikti
     assert re.search(r"^Sıradaki\s+\./calistir\.sh once 2$", sonuc.cikti, re.M)
+    assert re.search(r"^Son çeviri: 3$", sonuc.cikti, re.M)
+
+
+def test_durum_son_asamalari_birlestirir_ve_numarali_cagrida_da_gosterir(tmp_path, betikler):
+    kok = tmp_path / "LotM"
+    bolumler = kok / "Imperium34.github.io/_chapters"
+    bolumler.mkdir(parents=True)
+    sablonlar = kok / "Tools/Schemas"
+    sablonlar.mkdir(parents=True)
+    for no in (1, 2):
+        (bolumler / f"{no:04d}.md").write_text("---\ndate: 2000-01-01\n---\n\nMetin.\n", encoding="utf-8")
+        (sablonlar / f"Ch_{no}.md").touch()
+    (sablonlar / "Ch_5.md").touch()
+    rapor = betikler / "Reports/sonra/Ch_2"
+    rapor.mkdir(parents=True)
+    (rapor / "5_inceleme.md").write_text("## İnceleme\n", encoding="utf-8")
+
+    for arg in ((), ("1",)):
+        sonuc = _calistir(betikler, kok, "durum", *arg)
+        assert sonuc.returncode == 0, sonuc.stderr
+        assert re.findall(r"^Son .*$", sonuc.cikti, re.M) == [
+            "Son şablon: 5", "Son çeviri ve inceleme raporu: 2",
+        ]
