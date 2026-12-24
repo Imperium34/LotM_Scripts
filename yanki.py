@@ -96,12 +96,13 @@ BOS = {"—", "-", "–", ""}
 def bolum_numaralari(alan: str) -> set:
     """Bir Kurulum/Odeme hucresindeki BOLUM numaralari.
 
-    Paragraf numaralari (¶N), yil/tarih, 'CoI N' ve 'N. Asama' atilir; 'A–B'
+    Paragraf numaralari (¶N), giris gondermeleri (#N), yil/tarih, 'CoI N' ve 'N. Asama' atilir; 'A–B'
     araligi yalniz dar ise (<=3) acilir: '115–116' iki bolumdur, '220–1165'
     bir donem tanimidir.
     """
     alan = re.sub(r"¶\d+(?:\s*[–-]\s*¶?\d+)?", " ", alan)
     alan = re.sub(r"\d{4}-\d{2}-\d{2}|\b20\d\d\b|CoI\s*\d+|\d+\.\s*Aşama", " ", alan)
+    alan = re.sub(r"#\d+", " ", alan)  # giris gondermesi (bkz. #153), bolum degil
     nolar = set()
     for m in re.finditer(r"(\d+)(?:\s*[–-]\s*(\d+))?", alan):
         a, b = int(m.group(1)), m.group(2)

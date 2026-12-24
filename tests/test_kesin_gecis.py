@@ -75,10 +75,9 @@ def _v(bolum, bulunan):
 
 def test_toplu_gecisten_onceki_eski_bicim_terk_edilmis_sayilmaz():
     vuruslar = [_v(9, ["ritüel"]), _v(20, ["ritüel"]), _v(33, ["Ayin"]), _v(40, ["ritüel"])]
-    sayim = {"ritüel": 3, "Ayin": 1}
-    g, s = TD.eski_ozeti(vuruslar, sayim, {"ritüel"}, 33)
+    g, s = TD.eski_ozeti(vuruslar, {"ritüel"}, 33)
     assert g == {"ritüel"} and s == {"ritüel": 1}            # yalniz bolum 40
-    g, s = TD.eski_ozeti(vuruslar[:3], {"ritüel": 2, "Ayin": 1}, {"ritüel"}, 33)
+    g, s = TD.eski_ozeti(vuruslar[:3], {"ritüel"}, 33)
     assert g == set()                                          # temiz: uyari yok
-    g, s = TD.eski_ozeti(vuruslar, sayim, {"ritüel"})          # gecis yok: her yerde eskimis
+    g, s = TD.eski_ozeti(vuruslar, {"ritüel"})                 # gecis yok: her yerde eskimis
     assert s == {"ritüel": 3}

@@ -3,7 +3,7 @@
 """
 toplu_denetle.py -- ceviri_denetle.py'yi sozlugun TAMAMI icin calistirir.
 
-UST DUZEY SORU: "Hangi terimlerde yayimlanan metin sozlukten sapiyor?"
+UST DUZEY SORU: "Hangi terimlerde yerel bolum metni sozlukten sapiyor?"
 
 ceviri_denetle.py tek terim sorar; bu betik ayni soruyu 381 terime birden
 sorar ve sonucu ESLESMEME ORANINA gore siralar. Listenin basi
@@ -671,22 +671,21 @@ def tsv_yaz(kayitlar):
 # --------------------------------------------------------------- ana
 
 
-def eski_ozeti(vuruslar, sayim, eski, gecis=None):
+def eski_ozeti(vuruslar, eski, gecis=None):
     """
-    (eski_gorulen, eski_sayim). Gecis bolumu varsa (bolum_siniri, bkz.
-    lotm.gecis_bolumu) yalnizca o bolumden itibaren bulunan eski
-    bicimler sayilir.
+    Geçiş bölümünden itibaren sağlam hizalanmış paragraftaki eski biçimleri
+    sayar. Komşuda veya kaymış hizalamada bulunan biçim başka bir kaynak
+    sözcüğe karşılık gelebilir.
     """
-    if not gecis:
-        g = {a for a in sayim if a in eski}
-        return g, {a: sayim[a] for a in g}
-    kesit = gecis
+    if not eski:
+        return set(), {}
     sonra = defaultdict(int)
     for v in vuruslar:
-        if v.get("bolum") is not None and v["bolum"] >= kesit:
-            for ad in v.get("bulunan_dar") or v.get("bulunan") or []:
-                if ad in eski:
-                    sonra[ad] += 1
+        if v.get("kayan") or (gecis and v["bolum"] < gecis):
+            continue
+        for ad in v["bulunan_dar"]:
+            if ad in eski:
+                sonra[ad] += 1
     return set(sonra), dict(sonra)
 
 
@@ -766,7 +765,7 @@ def fark_kayitlari(kayitlar) -> list:
 
 def main(argv=None, *, paylas=False) -> int:
     ap = argparse.ArgumentParser(
-        description="Sozlugun tamamini yayimlanmis metne karsi tarar."
+        description="Sözlüğün tamamını yerel bölüm dosyalarına karşı tarar."
     )
     ap.add_argument(
         "--kaynak",
@@ -890,7 +889,7 @@ def main(argv=None, *, paylas=False) -> int:
         if t.genis:
             eslesmeyen = []
         eski_g, eski_s = eski_ozeti(
-            vuruslar, sayim, eski, gecis_bolumu(t) if a.hedef == "tr" else None
+            vuruslar, eski, gecis_bolumu(t) if a.hedef == "tr" else None
         )
         kayitlar.append(
             {

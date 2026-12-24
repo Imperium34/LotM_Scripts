@@ -677,9 +677,41 @@ def kesme_bilesikleri(kurallar, sozluk_yolu=None) -> dict[str, str]:
                             bul.add(s)
             _BILESIK_ONBELLEK[yol] = bul
         adlar |= _BILESIK_ONBELLEK[yol]
+        # 24 Ara: words.md'deki bileşik adlar da (sokak, semt, kulüp, şirket,
+        # kilise, dil, tılsım...). Kural bütün bileşik özel adlar içindir;
+        # yalnız sözlük okunduğunda bunlar hiç düzeltilmiyordu.
+        if ayar.get("kelimeler", True):
+            adlar |= kelime_bilesikleri()
     adlar -= set(ayar.get("bilesik_atla") or [])
     degil = ayar.get("iyelik_degil") or []
     return {a: bilesik_turu(a, degil) for a in adlar}
+
+
+_KELIME_ONBELLEK: dict = {}
+_KELIME_MADDE = re.compile(r"^- \*\*(.+?)\*\*")
+
+
+def kelime_bilesikleri(yol=None) -> set[str]:
+    """words.md maddelerindeki, her sözcüğü büyük harfli bileşik adlar
+    ('ve' serbest; '/' ve ';' seçenekleri ayrı; virgül, tırnak, ayraç
+    taşıyanlar atlanır)."""
+    yol = Path(yol or lotm.KELIMELER)
+    if yol not in _KELIME_ONBELLEK:
+        bul = set()
+        if yol.exists():
+            for satir in yol.read_text(encoding="utf-8").splitlines():
+                m = _KELIME_MADDE.match(satir)
+                if not m:
+                    continue
+                for s in re.split(r"\s*[/;]\s*", m.group(1)):
+                    s = s.strip()
+                    if re.search(r"[,()'\u2019\"«»0-9]", s):
+                        continue
+                    sozcukler = s.split()
+                    if len(sozcukler) >= 2 and all(w[:1].isupper() or w == "ve" for w in sozcukler):
+                        bul.add(s)
+        _KELIME_ONBELLEK[yol] = bul
+    return set(_KELIME_ONBELLEK[yol])
 
 
 def kesme_istisnalari(kurallar) -> list[str]:

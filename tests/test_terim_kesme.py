@@ -155,3 +155,26 @@ def test_ad_kesmesi_ve_vasita_eki():
     assert _uygula("ve Kleinın şapkası", k) == "ve Klein'ın şapkası"
     assert _uygula("ve Klein'le Audrey'la", k) == "ve Klein'la Audrey'yle"
     assert _uygula("Kleinler", k) == "Kleinler"
+
+
+def test_kelime_bilesikleri_words_md(tmp_path):
+    import sozluk_lint as SL
+    w = tmp_path / "words.md"
+    w.write_text("- **Demir Haç Sokağı** — Iron Cross Street\n"
+                 "- **Kehanet Kulübü / Kâhinler Kulübü** — club\n"
+                 "- **kutlu** — Blessed\n"
+                 "- **Deweyville Beyefendi** — Mr Deweyville\n"
+                 "- **Kara 'Zırh'** — tırnaklı, atlanır\n", encoding="utf-8")
+    adlar = SL.kelime_bilesikleri(w)
+    assert {"Demir Haç Sokağı", "Kehanet Kulübü", "Kâhinler Kulübü", "Deweyville Beyefendi"} <= adlar
+    assert "kutlu" not in adlar and not any("Zırh" in a for a in adlar)
+    bil = {a: SL.bilesik_turu(a, ["Efendi", "Beyefendi"]) for a in adlar}
+    m = SL.terim_kesme_eslesmeleri("Klein Demir Haç Sokağı'na saptı. Deweyville Beyefendi'nin evi.",
+                                   [], bilesikler=bil)
+    assert [t for *_, t in m] == ["bilesik-iyelik"]
+
+
+def test_kucuk_harfli_ayin_bileşigi():
+    import sozluk_lint as SL
+    bil = {"sunu Ayini": SL.bilesik_turu("sunu Ayini")}
+    assert SL.terim_kesme_eslesmeleri("nice sunu Ayininde de", ["Ayin"], bilesikler=bil) == []

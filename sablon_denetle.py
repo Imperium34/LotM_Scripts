@@ -73,9 +73,14 @@ SES_HARITALARI = lotm.KOK / "Tools" / "Voice_Maps"
 _EN_ONEK = re.compile(r"^(?:the|a|an|mr\.?|mrs\.?|miss|ms\.?|dr\.?)\s+", re.I)
 
 
+def _en_ham(s: str) -> str:
+    """Ingilizce hucre bicimi -> artikeli korunmus karsilastirma anahtari."""
+    return re.sub(r"\s+", " ", K._PARANTEZ.sub("", s)).strip().strip("\"“”'").lower()
+
+
 def en_norm(s: str) -> str:
     """Ingilizce hucre bicimi -> karsilastirma anahtari: 'the sofa' -> 'sofa'."""
-    s = re.sub(r"\s+", " ", K._PARANTEZ.sub("", s)).strip().strip("\"“”'").lower()
+    s = _en_ham(s)
     onceki = None
     while s != onceki:
         onceki, s = s, _EN_ONEK.sub("", s)
@@ -265,9 +270,17 @@ def zh_yan_yolu(sablon: Path) -> Path:
     return Path(sablon).with_name(Path(sablon).stem + "_zh.tsv")
 
 
+class _ZhYan(dict):
+    """en_norm -> [Cince] sozlugu; artikel farkini korumak icin ham anahtari da tutar."""
+
+    def __init__(self):
+        super().__init__()
+        self.ham: dict = {}
+
+
 def zh_yan_oku(yol: Path) -> dict:
     """Ch_N_zh.tsv -> {en_norm(Ingilizce): [Cince, ...]}; dosya yoksa {}."""
-    out: dict = {}
+    out = _ZhYan()
     if not Path(yol).exists():
         return out
     for satir in lotm.metin_oku(yol).splitlines():
@@ -276,8 +289,11 @@ def zh_yan_oku(yol: Path) -> dict:
         en, zh = satir.split("\t", 1)
         zhler = zh_hucre(zh)
         for e in en.split("/"):
-            if en_norm(e) and zhler:
-                out.setdefault(en_norm(e), []).extend(z for z in zhler if z not in out.get(en_norm(e), []))
+            ham = _en_ham(e)
+            norm = en_norm(e)
+            if norm and zhler:
+                out.ham.setdefault(ham, []).extend(z for z in zhler if z not in out.ham.get(ham, []))
+                out.setdefault(norm, []).extend(z for z in zhler if z not in out.get(norm, []))
     return out
 
 
@@ -300,8 +316,14 @@ def sablon_satirlari(metin: str, zh_yan: dict | None = None) -> list:
     zh_yan = zh_yan or {}
 
     def zh_al(hucre, enler):
-        return zh_hucre(hucre) or list(dict.fromkeys(
-            z for e in enler for z in zh_yan.get(en_norm(e), [])))
+        if zh_hucre(hucre):
+            return zh_hucre(hucre)
+        ham = getattr(zh_yan, "ham", {})
+        return list(dict.fromkeys(
+            z
+            for e in enler
+            for z in (ham.get(_en_ham(e)) or zh_yan.get(en_norm(e), []))
+        ))
 
     def bul(*anahtarlar):
         for a in anahtarlar:

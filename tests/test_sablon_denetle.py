@@ -206,6 +206,28 @@ def test_cince_yan_dosyadan_okunur(tmp_path):
     assert not [x for x in b if "sözlükte bu İngilizcenin" in x.mesaj]
 
 
+def test_cince_yan_artikel_farkini_korur(tmp_path):
+    yan = tmp_path / "Ch_160_zh.tsv"
+    yan.write_text("penny\t便士\nthe penny\t硬币\n", encoding="utf-8")
+    zh_yan = SD.zh_yan_oku(yan)
+    kay = SD.Kaynaklar(
+        terimler=[
+            _t("peni", "penny", zh="便士"),
+            _t("madenî para", "coin", zh="硬币"),
+        ],
+        salahiyetler=[], ayrilmis=[], metinler={}, sablonlar={}, yayim=[],
+        zh_metin="1便士的硬币",
+    )
+    md = _sablon(a1=[
+        ("penny / pence", "peni", "—"),
+        ("the penny", "madenî para", "—"),
+    ])
+    satirlar = SD.sablon_satirlari(md, zh_yan)
+    assert satirlar[0].zh == ["便士"]
+    assert satirlar[1].zh == ["硬币"]
+    assert not [x for x in SD.denetle(md, kay, zh_yan)[0] if x.seviye == "HATA"]
+
+
 def test_onceki_sablonun_yan_dosyasi_da_okunur():
     eski = _sablon(a1=[("symbol", "sembol", "—")])
     kay = SD.Kaynaklar(terimler=[], salahiyetler=[], ayrilmis=[], metinler={"x": "simge sembol"},

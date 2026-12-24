@@ -262,3 +262,8 @@ def test_bolum_secimi_numara_ve_cince_capa(monkeypatch):
     metin = Y.bolum_defteri(d, 80, "他很后悔")
     assert "1 / 4 giriş" in metin and "### #90 · Kesin örnek" in metin
     Y.yayginlik.cache_clear()
+
+
+def test_bolum_numaralari_giris_gondermesini_almaz():
+    import yanki as Y
+    assert Y.bolum_numaralari("126 ¶43 (bkz. #153), 140 ¶22") == {126, 140}

@@ -227,6 +227,7 @@ donem_uyumu:
     minimum maksimum ekstra bonus süper okey random spontane empati sosyal
     global medya teknoloji profesyonel strateji taktik problem partner
     prosedür faktör orijinal kaliteli adrenalin sinyal proses imaj panik
+    tabanca standart kapasite espri klozet ekip ekib operasyon
   agiz:
     - kanka
     - falan
@@ -239,6 +240,9 @@ donem_uyumu:
     - kafaya dik
     - olay yeri
     - son kullanma tarihi
+    # 22 Ara: donem/modern denetimi eklemeleri; ekip/ekib icin words.md
+    # (Gece Sahinleri/kiliseler 'mufreze', Gumus Sehir 'boluk').
+    - keskin nişancı
     # 30 Kas: Side_Character_Maps.md Varsayılan sicil yan karakter dolgu sözleri;
     # Klein'ın sözleri, Roselle günlükleri ve anlam vurgulu kullanımlar §0.3'te bırakılır.
     - gerçekten
@@ -246,7 +250,7 @@ donem_uyumu:
     - gerek yok
     - çok güzel
     - harika
-  istisna: filanca falanca bayağı
+  istisna: filanca falanca bayağı trende lazımlık lazımlığ
   # çağdaş varsayılan: dönem karşılığı
   ozdes:
     durum: vaziyet
@@ -505,11 +509,15 @@ eklenmis_sus:
 terim_kesme:
   duzelt: true
   ekle: []
-  # Sözlükte tek satır olarak geçmeyen unvanlar (Ebedî Gece Tanrıçası, 12 Ara).
-  bilesikler: ["Kızılın Hâkimesi", "Sırrakademin Anası", "Sükûnet ve Sükûtun Sahibesi"]
+  # Sözlükte tek satır olarak geçmeyen unvanlar (Ebedî Gece Tanrıçası, 12 Ara)
+  # ve küçük harfli niteleyiciyle kurulan Ayin bileşikleri (sunu Ayininde, 159).
+  bilesikler: ["Kızılın Hâkimesi", "Sırrakademin Anası", "Sükûnet ve Sükûtun Sahibesi",
+               "sihir Ayini", "sunu Ayini"]
+  # kelimeler: words.md bileşikleri de okunur (24 Ara; kapatmak için false).
+  kelimeler: true
   bilesik_atla: []
   bilesik_baslari: [Mertebe, Yol]
-  iyelik_degil: [Efendi, Eski, Peni, Zırhlı]
+  iyelik_degil: [Efendi, Eski, Peni, Zırhlı, Beyefendi, Hanımefendi, Parti, Çizgi]
   # istisna: bu hazır ifadelerin içindeki terim çekimine dokunulmaz.
   #  - "sihir Ayini": bileşik adın -i'si, hâl eki değil (22).
   istisna:

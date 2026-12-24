@@ -233,6 +233,17 @@ def test_ayin_ilmi_tekil_ayin_yerine_sayilmaz():
         "zh", "tr", True, desen=re.compile("仪式"), ayin_tekil=re.compile("仪式(?!魔法)"),
     )
     assert [bool(v["bulunan_dar"]) for v in vuruslar] == [True, False, False, True, True]
-    sayim, *_ = TD.ozetle(vuruslar)
-    assert TD.eski_ozeti(vuruslar, sayim, {"ritüel"}, 22)[1] == {"ritüel": 1}
-    assert TD.eski_ozeti(vuruslar, sayim, {"ritüel"}, 24)[1] == {}
+    assert TD.eski_ozeti(vuruslar, {"ritüel"}, 22)[1] == {"ritüel": 1}
+    assert TD.eski_ozeti(vuruslar, {"ritüel"}, 24)[1] == {}
+
+
+def test_eski_bicim_yalniz_saglam_hizalamada_sayilir():
+    kaynak = ["扮演法", "扮演", "扮演和扮演法", "扮演法"]
+    hedef = ["Yöntemi anlattı.", "Rol yapmayı öğrendi.",
+             "Rol yapmayı öğrenip Rol İfasını kavradı.", "Rol yapmayı öğrendi."]
+    bolum = _bolum(148, kaynak, hedef, {i: [i] for i in range(4)}, {2})
+    vuruslar = TD.terimi_tara("扮演法", ["Rol İfası", "rol yapma"], {148: bolum},
+                            "zh", "tr", duyarsiz=True)
+    assert all("rol yapma" in v["bulunan"] for v in vuruslar)
+    assert TD.eski_ozeti(vuruslar[:-1], {"rol yapma"}, 93) == (set(), {})
+    assert TD.eski_ozeti(vuruslar, {"rol yapma"}, 93) == ({"rol yapma"}, {"rol yapma": 1})
