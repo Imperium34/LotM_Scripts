@@ -94,6 +94,7 @@ class Donem:
     baslangic: int
     gunler: frozenset  # datetime.weekday() degerleri
     saat: time  # tzinfo'lu
+    gunluk: int = 1
 
     @property
     def gun_adlari(self) -> str:
@@ -137,7 +138,7 @@ class Takvim:
 
 _TAKVIM_ANAHTARLARI = {"saat", "donemler", "istisnalar", "aralar"}
 _ARA_ANAHTARLARI = {"bas", "bit", "neden"}
-_DONEM_ANAHTARLARI = {"baslangic", "gunler", "saat"}
+_DONEM_ANAHTARLARI = {"baslangic", "gunler", "saat", "gunluk"}
 
 
 def _saat_oku(ham, yer: str) -> time:
@@ -223,7 +224,12 @@ def takvim_oku(yol) -> Takvim:
         saat = _saat_oku(d["saat"], f"{yer}.saat") if "saat" in d else varsayilan
         if saat is None:
             raise TakvimHatasi(f"{yer}: saat yok (donemde ya da en ustte 'saat' verin)")
-        donemler.append(Donem(bas, frozenset(gunler), saat))
+        gunluk = d.get("gunluk", 1)
+        if not isinstance(gunluk, int) or isinstance(gunluk, bool) or gunluk < 1:
+            raise TakvimHatasi(
+                f"{yer}: 'gunluk' pozitif bir tam sayi olmali: {gunluk!r}"
+            )
+        donemler.append(Donem(bas, frozenset(gunler), saat, gunluk))
 
     if not donemler:
         raise TakvimHatasi("en az bir donem olmali")
@@ -288,6 +294,23 @@ def sonraki_gun(d: datetime, donem: Donem, takvim: Takvim | None = None) -> date
     while x.weekday() not in donem.gunler or (takvim and takvim.ara(x)):
         x += timedelta(days=1)
     return donem.zaman(x)
+
+
+def sonraki_slot(
+    onceki_tarih: datetime,
+    onceki_donem: Donem | None,
+    ayni_gun_sayisi: int,
+    donem: Donem,
+    takvim: Takvim | None = None,
+) -> datetime:
+    """
+    Bir sonraki yayin zamani: ayni donemde ve o gunde hala yer varsa
+    (ayni_gun_sayisi < donem.gunluk) ayni gun ve donemin saatinde; yoksa
+    sonraki ilk yayin gununde.
+    """
+    if onceki_donem is donem and ayni_gun_sayisi < donem.gunluk:
+        return donem.zaman(onceki_tarih.date())
+    return sonraki_gun(onceki_tarih, donem, takvim)
 
 
 # ---------------------------------------------------------------- bolumler
@@ -381,17 +404,26 @@ def _saat_metni(t: time) -> str:
 # ---------------------------------------------------------------- denetim
 
 
-def denetle(ks: list, takvim: Takvim):
+def denetle(ks: list, takvim: Takvim, *, bicim_zorunlu: bool = False):
     """
     Doner: [(agirlik, bolum_no, mesaj, ilgili)] -- agirlik 'hata' | 'uyari';
     ilgili: bulgu bir onceki bolume gore verildiyse onun numarasi, yoksa
     None. (--bolum N, N+1'in N'ye gore bulgularini bununla secer; eskiden
     mesaj metninde "bölüm N" aranirdi ve mesaj degisince sessizce bozulurdu.)
+    bicim_zorunlu: True ise her tarih saniye ve saat dilimi icermelidir.
     """
     bulgu = []
     ekle = lambda agirlik, no, mesaj, ilgili=None: bulgu.append(
         (agirlik, no, mesaj, ilgili)
     )
+
+    if bicim_zorunlu:
+        for k in ks:
+            if k.tarih:
+                try:
+                    datetime.strptime(k.tarih_ham, "%Y-%m-%d %H:%M:%S %z")
+                except ValueError:
+                    ekle("hata", k.no, "yayın tarihi saniye ve saat dilimi içermeli")
 
     for no in _dilim_esitle(ks, takvim):
         if takvim.takvimde(no):
@@ -454,20 +486,47 @@ def denetle(ks: list, takvim: Takvim):
                 )
 
     # --- sira ve gun araligi
+    ayni_gun = defaultdict(int)
     for onceki, k in zip(tarihli, tarihli[1:]):
-        if k.tarih <= onceki.tarih:
-            ekle(
-                "hata",
-                k.no,
-                f"tarih ({k.tarih:%Y-%m-%d}) bölüm {onceki.no}'dan "
-                f"({onceki.tarih:%Y-%m-%d}) sonra değil",
-                onceki.no,
-            )
+        onceki_d = takvim.donem(onceki.no)
+        k_d = takvim.donem(k.no)
+        ayni_gun_sayisi = 0
+        if onceki_d is not None:
+            anahtar = (id(onceki_d), onceki.tarih.date())
+            ayni_gun[anahtar] += 1
+            ayni_gun_sayisi = ayni_gun[anahtar]
+        ayni_gun_serbest = (
+            k_d is not None
+            and k_d is onceki_d
+            and ayni_gun_sayisi < k_d.gunluk
+        )
+        if k.tarih < onceki.tarih or (k.tarih == onceki.tarih and not ayni_gun_serbest):
+            if (
+                k.tarih == onceki.tarih
+                and k_d is not None
+                and k_d is onceki_d
+                and k_d.gunluk > 1
+            ):
+                ekle(
+                    "hata",
+                    k.no,
+                    f"{k.tarih:%Y-%m-%d} gününde en fazla {k_d.gunluk} bölüm olabilir "
+                    f"(bölüm {onceki.no} ile aynı gün)",
+                    onceki.no,
+                )
+            else:
+                ekle(
+                    "hata",
+                    k.no,
+                    f"tarih ({k.tarih:%Y-%m-%d}) bölüm {onceki.no}'dan "
+                    f"({onceki.tarih:%Y-%m-%d}) sonra değil",
+                    onceki.no,
+                )
             continue
         if not takvim.takvimde(k.no) or k.no != onceki.no + 1:
             continue
-        d = takvim.donem(k.no)
-        beklenen = sonraki_gun(onceki.tarih, d, takvim)
+        d = k_d
+        beklenen = sonraki_slot(onceki.tarih, onceki_d, ayni_gun_sayisi, d, takvim)
         if k.tarih.date() < beklenen.date():
             ekle(
                 "hata",
@@ -477,14 +536,27 @@ def denetle(ks: list, takvim: Takvim):
                 onceki.no,
             )
         elif k.tarih.date() > beklenen.date():
-            atlanan, x = 0, beklenen
-            while x.date() < k.tarih.date():
-                atlanan += 1
-                x = sonraki_gun(x, d, takvim)
+            if d.gunluk == 1:
+                atlanan, x = 0, beklenen
+                while x.date() < k.tarih.date():
+                    atlanan += 1
+                    x = sonraki_gun(x, d, takvim)
+                birim = "yayın günü"
+            else:
+                atlanan, x = 0, beklenen
+                yer = ayni_gun_sayisi + 1 if x.date() == onceki.tarih.date() else 1
+                while x.date() < k.tarih.date():
+                    atlanan += 1
+                    if yer < d.gunluk:
+                        yer += 1
+                    else:
+                        x = sonraki_gun(x, d, takvim)
+                        yer = 1
+                birim = "yayın slotu"
             ekle(
                 "uyari",
                 k.no,
-                f"{atlanan} yayın günü atlanmış: beklenen {beklenen:%Y-%m-%d}, "
+                f"{atlanan} {birim} atlanmış: beklenen {beklenen:%Y-%m-%d}, "
                 f"yazılan {k.tarih:%Y-%m-%d} (ara mı verildi?)",
                 onceki.no,
             )
@@ -493,7 +565,7 @@ def denetle(ks: list, takvim: Takvim):
 
 def beklenen_tarih(ks: list, no: int, takvim: Takvim) -> datetime | None:
     """
-    Bolum no icin: bir onceki tarihli bolumden sonraki ilk yayin gunu, no'nun
+    Bolum no icin: bir onceki tarihli bolumden sonraki ilk yayin slotu, no'nun
     doneminin gunlerine gore ve o donemin saatinde. (Eskiden saat bir onceki
     bolumden kopyalaniyordu; onun saati yanlissa yanlislik devrederdi.)
     """
@@ -501,7 +573,14 @@ def beklenen_tarih(ks: list, no: int, takvim: Takvim) -> datetime | None:
     onceki = [k for k in ks if k.no < no and k.tarih]
     if d is None or not onceki:
         return None
-    return sonraki_gun(onceki[-1].tarih, d, takvim)
+    son = onceki[-1]
+    son_d = takvim.donem(son.no)
+    ayni_gun = sum(
+        1
+        for k in onceki
+        if takvim.donem(k.no) is son_d and k.tarih.date() == son.tarih.date()
+    )
+    return sonraki_slot(son.tarih, son_d, ayni_gun, d, takvim)
 
 
 def main() -> int:
@@ -544,13 +623,7 @@ def main() -> int:
     if not ks:
         print("bölüm dosyası bulunamadı", file=sys.stderr)
         return 1
-    bulgu = denetle(ks, takvim)
-    for k in ks:
-        if k.tarih:
-            try:
-                datetime.strptime(k.tarih_ham, "%Y-%m-%d %H:%M:%S %z")
-            except ValueError:
-                bulgu.append(("hata", k.no, "yayın tarihi saniye ve saat dilimi içermeli", None))
+    bulgu = denetle(ks, takvim, bicim_zorunlu=True)
 
     if a.bolum is not None:
         # N'yi ilgilendiren: kendi bulgulari + N+1'in N'ye gore bulgulari
@@ -586,7 +659,10 @@ def main() -> int:
     for agirlik, no, mesaj, _ilgili in sorted(bulgu, key=lambda b: (b[1], b[0])):
         print(f"  {'!!' if agirlik == 'hata' else ' *'} {no:04d}.md  {mesaj}")
     kapsam = f"bölüm {a.bolum}" if a.bolum is not None else f"{len(ks)} bölüm"
-    donem_ozet = ", ".join(f"{d.baslangic}+ {d.gun_adlari}" for d in takvim.donemler)
+    donem_ozet = ", ".join(
+        f"{d.baslangic}+ {d.gun_adlari}" + (f" (günde {d.gunluk})" if d.gunluk > 1 else "")
+        for d in takvim.donemler
+    )
     print(
         f"  başlık/tarih: {len(hata)} hata, {len(uyari)} uyarı ({kapsam}; takvim: {donem_ozet})"
     )

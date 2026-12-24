@@ -82,6 +82,19 @@ def plan_kur(ks: list, takvim: TD.Takvim, simdi: datetime):
 
     degisiklikler, notlar = [], []
     onceki = capa.tarih
+    onceki_donem = takvim.donem(capa.no)
+    ayni_gun = (
+        sum(
+            1
+            for x in ks
+            if x.no <= capa.no
+            and x.tarih
+            and takvim.donem(x.no) is onceki_donem
+            and x.tarih.date() == onceki.date()
+        )
+        if onceki_donem is not None
+        else 0
+    )
     beklenen_no = capa.no + 1
     for k in (x for x in ks if x.no > capa.no):
         if k.no != beklenen_no:
@@ -95,16 +108,24 @@ def plan_kur(ks: list, takvim: TD.Takvim, simdi: datetime):
             notlar.append(
                 f"bölüm {k.no} istisna ({takvim.istisnalar[k.no]}); tarihi korundu"
             )
+            k_d = takvim.donem(k.no)
+            if k_d is onceki_donem and k.tarih.date() == onceki.date():
+                ayni_gun += 1
+            else:
+                ayni_gun = 1 if k_d is not None else 0
             onceki = k.tarih
+            onceki_donem = k_d
             continue
         d = takvim.donem(k.no)
         if d is None:
             notlar.append(f"bölüm {k.no} ilk dönemden önce; atlandı")
             if k.tarih:
                 onceki = k.tarih
+                onceki_donem = None
+                ayni_gun = 0
             continue
 
-        yeni = TD.sonraki_gun(onceki, d, takvim)
+        yeni = TD.sonraki_slot(onceki, onceki_donem, ayni_gun, d, takvim)
         if yeni <= simdi:
             ilk = yeni
             while yeni <= simdi:
@@ -115,7 +136,12 @@ def plan_kur(ks: list, takvim: TD.Takvim, simdi: datetime):
             )
         if k.tarih != yeni:
             degisiklikler.append((k, k.tarih, yeni))
+        if d is onceki_donem and yeni.date() == onceki.date():
+            ayni_gun += 1
+        else:
+            ayni_gun = 1
         onceki = yeni
+        onceki_donem = d
     return degisiklikler, notlar
 
 

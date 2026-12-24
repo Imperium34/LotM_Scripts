@@ -283,3 +283,112 @@ def test_yeni_icerik_yalniz_tarih_satirini_degistirir(tmp_path):
     yol.write_text('---\ntitle: "B"\n---\nmetin\n', encoding="utf-8")
     assert A.yeni_icerik(yol, _t("2026-09-30 20:00:00 +0300")) == \
         b'---\ntitle: "B"\ndate: 2026-09-30 20:00:00 +0300\n---\nmetin\n'
+
+
+# ------------------------------------------------------------- gunluk > 1
+
+GUNLUK_2 = """\
+saat: "20:00:00 +0300"
+donemler:
+  - baslangic: 1
+    gunler: [çarşamba, cumartesi]
+    gunluk: 2
+"""
+
+
+@pytest.mark.parametrize("deger", ["0", "-1", '"2"', "true"])
+def test_takvim_oku_gecersiz_gunluk(tmp_path, deger):
+    metin = f'saat: "20:00:00 +0300"\ndonemler:\n  - {{baslangic: 1, gunler: [cuma], gunluk: {deger}}}\n'
+    with pytest.raises(T.TakvimHatasi, match="gunluk"):
+        _takvim(tmp_path, metin=metin)
+
+
+def test_gunluk_2_ayni_gun_temiz_ve_ucuncu_hata(tmp_path):
+    t = _takvim(tmp_path, metin=GUNLUK_2)
+    temiz = _klasor(tmp_path, [
+        (1, "Bölüm 1: Bir", "2026-09-30 20:00:00 +0300"),
+        (2, "Bölüm 2: İki", "2026-09-30 20:00:00 +0300"),
+        (3, "Bölüm 3: Üç", "2026-10-03 20:00:00 +0300"),
+        (4, "Bölüm 4: Dört", "2026-10-03 20:00:00 +0300"),
+    ])
+    assert T.denetle(temiz, t) == []
+
+    fazla = _klasor(tmp_path, [
+        (1, "Bölüm 1: Bir", "2026-09-30 20:00:00 +0300"),
+        (2, "Bölüm 2: İki", "2026-09-30 20:00:00 +0300"),
+        (3, "Bölüm 3: Üç", "2026-09-30 20:00:00 +0300"),
+    ])
+    hatalar = _mesajlar(T.denetle(fazla, t), "hata")
+    assert any(n == 3 and "en fazla 2 bölüm" in m for n, m in hatalar)
+
+
+def test_gunluk_2_atlanan_slot_uyari(tmp_path):
+    t = _takvim(tmp_path, metin=GUNLUK_2)
+    ks = _klasor(tmp_path, [
+        (1, "Bölüm 1: Bir", "2026-09-30 20:00:00 +0300"),
+        (2, "Bölüm 2: İki", "2026-10-03 20:00:00 +0300"),
+    ])
+    b = T.denetle(ks, t)
+    assert _mesajlar(b, "hata") == []
+    assert any(n == 2 and "1 yayın slotu atlanmış" in m for n, m in _mesajlar(b, "uyari"))
+
+
+def test_gunluk_2_donem_siniri_sonraki_gun(tmp_path):
+    metin = """\
+saat: "20:00:00 +0300"
+donemler:
+  - baslangic: 1
+    gunler: [çarşamba, cumartesi]
+  - baslangic: 3
+    gunler: [çarşamba, cumartesi]
+    gunluk: 2
+"""
+    t = _takvim(tmp_path, metin=metin)
+    ks = _klasor(tmp_path, [
+        (1, "Bölüm 1: Bir", "2026-09-26 20:00:00 +0300"),
+        (2, "Bölüm 2: İki", "2026-09-30 20:00:00 +0300"),
+        (3, "Bölüm 3: Üç", None),
+    ])
+    assert T.beklenen_tarih(ks, 3, t) == _t("2026-10-03 20:00:00 +0300")
+
+
+def test_ata_gunluk_2_ciftler_halinde_atar(tmp_path):
+    metin = """\
+saat: "20:00:00 +0300"
+donemler:
+  - baslangic: 1
+    gunler: [çarşamba, cumartesi]
+  - baslangic: 2
+    gunler: [çarşamba, cumartesi]
+    gunluk: 2
+"""
+    t = _takvim(tmp_path, metin=metin)
+    ks = _klasor(tmp_path, [
+        (1, "Bölüm 1: Bir", "2026-09-26 20:00:00 +0300"),
+        (2, "Bölüm 2: İki", None),
+        (3, "Bölüm 3: Üç", None),
+        (4, "Bölüm 4: Dört", None),
+        (5, "Bölüm 5: Beş", None),
+    ])
+    degisen, _ = A.plan_kur(ks, t, _t("2026-09-27 12:00:00 +0300"))
+    assert [(k.no, y) for k, _e, y in degisen] == [
+        (2, _t("2026-09-30 20:00:00 +0300")),
+        (3, _t("2026-09-30 20:00:00 +0300")),
+        (4, _t("2026-10-03 20:00:00 +0300")),
+        (5, _t("2026-10-03 20:00:00 +0300")),
+    ]
+
+
+def test_ata_gunluk_2_gecmis_slottan_sonraki_gune_kayar(tmp_path):
+    t = _takvim(tmp_path, metin=GUNLUK_2)
+    ks = _klasor(tmp_path, [
+        (1, "Bölüm 1: Bir", "2026-09-30 20:00:00 +0300"),
+        (2, "Bölüm 2: İki", None),
+        (3, "Bölüm 3: Üç", None),
+    ])
+    degisen, notlar = A.plan_kur(ks, t, _t("2026-09-30 20:05:00 +0300"))
+    assert [(k.no, y) for k, _e, y in degisen] == [
+        (2, _t("2026-10-03 20:00:00 +0300")),
+        (3, _t("2026-10-03 20:00:00 +0300")),
+    ]
+    assert any("geçmişte" in n for n in notlar)

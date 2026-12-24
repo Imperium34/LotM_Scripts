@@ -37,3 +37,22 @@ def test_ozdes_sayim():
 
 def test_bolum_listesi():
     assert D.bolum_listesi("3,5-6") == [3, 5, 6]
+
+
+def test_istisna_ve_eklenen_sozcukler():
+    k = D.kurallar()
+    metin = (
+        "Buharlı trenden indi, lazımlığı kaldırdı. "
+        "Ama yeni trend ve lazım olan malzeme başkaydı.\n\n"
+        "Tabancasını çıkardı. İki ekip birleşti; biz bir ekibiz. "
+        "Keskin nişancı tüfeği gibiydi."
+    )
+    bulgular = [(x["aile"], x["sozcuk"]) for x in D.tara(metin, k, donmus=[])]
+    assert ("D.1", "trenden") not in bulgular
+    assert ("D.2", "lazımlığı") not in bulgular
+    assert ("D.1", "trend") in bulgular
+    assert ("D.2", "lazım") in bulgular
+    assert ("D.1", "Tabancasını") in bulgular
+    assert ("D.1", "ekip") in bulgular
+    assert ("D.1", "ekibiz") in bulgular
+    assert ("D.2", "Keskin nişancı") in bulgular
