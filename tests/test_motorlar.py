@@ -219,15 +219,15 @@ def test_seviye_model_secimi_ve_override(monkeypatch):
     assert M.seviye_sec("sadakat2") == "orta"
     assert M.seviye_sec("birlestir") == "yuksek"
     assert M.model_ve_efor("claude", adim="okuma")[0] == "opus"
-    assert M.model_ve_efor("codex", adim="sadakat")[0] == "GPT-6.2-Sol"
-    assert M.model_ve_efor("antigravity", adim="sadakat2")[0] == "gemini-4-helium-high"
+    assert M.model_ve_efor("codex", adim="sadakat")[0] == "gpt-6.2-sol"
+    assert M.model_ve_efor("antigravity", adim="sadakat2")[0] == "gemini-helium-high"
 
     # LOTM_SEVIYE_<ADIM> genel LOTM_SEVIYE'yi ve varsayilani ezer
     monkeypatch.setenv("LOTM_SEVIYE", "orta")
     monkeypatch.setenv("LOTM_SEVIYE_SADAKAT", "yuksek")
     assert M.seviye_sec("okuma") == "orta"
     assert M.seviye_sec("sadakat") == "yuksek"
-    assert M.model_ve_efor("codex", adim="sadakat")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("codex", adim="sadakat")[0] == "gpt-6.3-astra"
     assert M.model_ve_efor("claude", adim="okuma")[0] == "sonnet"
 
     # secimler sozlugu ortam degiskenlerini ezer
@@ -237,32 +237,32 @@ def test_seviye_model_secimi_ve_override(monkeypatch):
     # orta / mid
     monkeypatch.setenv("LOTM_SEVIYE", "orta")
     assert M.model_ve_efor("claude")[0] == "sonnet"
-    assert M.model_ve_efor("codex")[0] == "GPT-6.2-Sol"
-    assert M.model_ve_efor("antigravity")[0] == "gemini-4-helium-high"
+    assert M.model_ve_efor("codex")[0] == "gpt-6.2-sol"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-helium-high"
 
     monkeypatch.setenv("LOTM_SEVIYE", "mid")
     assert M.model_ve_efor("claude")[0] == "sonnet"
-    assert M.model_ve_efor("codex")[0] == "GPT-6.2-Sol"
-    assert M.model_ve_efor("antigravity")[0] == "gemini-4-helium-high"
+    assert M.model_ve_efor("codex")[0] == "gpt-6.2-sol"
+    assert M.model_ve_efor("antigravity")[0] == "gemini-helium-high"
 
     # yuksek / high
     monkeypatch.setenv("LOTM_SEVIYE", "yuksek")
     assert M.model_ve_efor("claude")[0] == "opus"
-    assert M.model_ve_efor("codex")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("codex")[0] == "gpt-6.3-astra"
     assert M.model_ve_efor("antigravity")[0] == "gemini-4-neon-high"
 
     monkeypatch.setenv("LOTM_SEVIYE", "high")
     assert M.model_ve_efor("claude")[0] == "opus"
-    assert M.model_ve_efor("codex")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("codex")[0] == "gpt-6.3-astra"
     assert M.model_ve_efor("antigravity")[0] == "gemini-4-neon-high"
 
     # Motor basina acik ortam degiskeni (bos dize dahil) seviyeyi ezer
     monkeypatch.setenv("LOTM_SEVIYE", "orta")
     monkeypatch.setenv("LOTM_MODEL", "")
-    monkeypatch.setenv("LOTM_CODEX_MODEL", "GPT-6.3-Astra")
+    monkeypatch.setenv("LOTM_CODEX_MODEL", "gpt-6.3-astra")
     monkeypatch.setenv("LOTM_AGY_MODEL", "gemini-4-neon-high")
     assert M.model_ve_efor("claude")[0] == ""
-    assert M.model_ve_efor("codex")[0] == "GPT-6.3-Astra"
+    assert M.model_ve_efor("codex")[0] == "gpt-6.3-astra"
     assert M.model_ve_efor("antigravity")[0] == "gemini-4-neon-high"
 
     # Bilinmeyen seviye hata verir (astra kaldirildi)
@@ -294,13 +294,13 @@ def test_adim_calistir_ve_cevap_ayari_ile_uygulanir(tmp_path, monkeypatch):
     assert "--model opus" in claude_args.read_text()
 
     assert M.calistir("g", "codex", sure=30, cwd=tmp_path, kota={}, adim="sadakat").ok
-    assert "-m GPT-6.2-Sol" in codex_args.read_text()
+    assert "-m gpt-6.2-sol" in codex_args.read_text()
 
     assert M.calistir("g", "antigravity", sure=30, cwd=tmp_path, kota={}, adim="sadakat2").ok
-    assert "--model gemini-4-helium-high" in agy_args.read_text()
+    assert "--model gemini-helium-high" in agy_args.read_text()
 
-    assert M.cevap_ayari("g", "g", "codex", None, adim="sadakat")["model"] == "GPT-6.2-Sol"
-    assert M.cevap_ayari("g", "g", "antigravity", None, adim="sadakat2")["model"] == "gemini-4-helium-high"
+    assert M.cevap_ayari("g", "g", "codex", None, adim="sadakat")["model"] == "gpt-6.2-sol"
+    assert M.cevap_ayari("g", "g", "antigravity", None, adim="sadakat2")["model"] == "gemini-helium-high"
     assert M.cevap_ayari("g", "g", "claude", None, adim="okuma")["model"] == "opus"
 
 

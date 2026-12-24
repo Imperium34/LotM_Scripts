@@ -116,7 +116,7 @@ CODEX_EFOR = os.environ.get("LOTM_CODEX_EFOR", "high")
 CODEX_MODEL = os.environ.get("LOTM_CODEX_MODEL", "")  # bos: codex'in varsayilani
 
 # Seviyeli model secimi (LOTM_SEVIYE / LOTM_SEVIYE_<ADIM>):
-# orta (sonnet / GPT-6.2-Sol / helium high), yuksek (opus / GPT-6.3-Astra / neon high).
+# orta (sonnet / gpt-6.2-sol / helium high), yuksek (opus / gpt-6.3-astra / neon high).
 SEVIYELER = ("orta", "yuksek")
 SEVIYE_TAKMA = {"mid": "orta", "high": "yuksek"}
 MODELLER = {
@@ -125,11 +125,11 @@ MODELLER = {
         "yuksek": "opus",
     },
     "codex": {
-        "orta": "GPT-6.2-Sol",
-        "yuksek": "GPT-6.3-Astra",
+        "orta": "gpt-6.2-sol",
+        "yuksek": "gpt-6.3-astra",
     },
     "antigravity": {
-        "orta": "gemini-4-helium-high",
+        "orta": "gemini-helium-high",
         "yuksek": "gemini-4-neon-high",
     },
 }
