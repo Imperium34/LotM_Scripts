@@ -30,6 +30,9 @@ class SahteBolum:
         S.yaz_degisirse(g, govde + "\n")
         return [(g, self.klasor / f"{ad}_cikti.md")]
 
+    def kesin_duzelt(self):
+        return True
+
     def zincir_calistir(self, zorla):
         pass
 
@@ -67,7 +70,7 @@ class SahteBolum:
                                  for p in self.klasor.glob("*_cikti*.md")))
         return self._cift("5_birlestir", govde)
 
-    def son_adim(self, kuru, kesin_yok, anlik=None):
+    def son_adim(self, kuru, kesin_yok, anlik=None, soru_hedefi=None):
         return "son adim tamam"
 
 
