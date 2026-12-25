@@ -95,6 +95,7 @@ def test_italik_kapanisi_ve_tirnakli_ic_ses(tmp_path):
 def test_ilah_zamiri(tmp_path):
     assert "B08" in _hatalar(tmp_path, "Herkes Onun adını andı.\n")
     assert "B08" not in _hatalar(tmp_path, "Herkes O'nun adını andı.\n")
+    assert "B08" not in _hatalar(tmp_path, "Tapınılan şeyler ancak Onların simgeleri.\n")
 
 
 # ------------------------------------------------------------------ taban

@@ -415,7 +415,8 @@ def _anlatida(p: Paragraf, i: int) -> bool:
 # ------------------------------------------------------------ kurallar
 
 # B08: ilah zamiri. Bicim: buyuk O, ekler kesmeyle (O'nun, O'na).
-_ZAMIR_EK = r"(?:nun|na|nu|nda|ndan|nunla|nlar|nları|nların)"
+# Cogul "Onların/Onları/Onlar" kesme almaz (terim-kesme/TDK ile uyumlu).
+_ZAMIR_EK = r"(?:nun|na|nu|nda|ndan|nunla)"
 _B08_KESMESIZ = re.compile(r"\bO" + _ZAMIR_EK + r"\b")
 _B08_KUCUK_KESME = re.compile(r"\bo'" + _ZAMIR_EK + r"\b")
 _B08_TIRNAKLI = re.compile(r"[\"']O[\"'](?!\w)(?!\s+(?:şekl|harf|biçim))")
