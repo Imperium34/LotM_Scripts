@@ -145,7 +145,7 @@ def rapor(no: int, kaynak: str, defter: Path, kelimeler: Path) -> str:
     sozluk = lotm.kelimeler_yukle(kelimeler)
     donmus = [t for t in sozluk if t.kategori.endswith(" › XII. Frozen Lines") and t.zh]
     sabit_anahtarlar = {z for t in donmus for z in t.zh.split("/")}
-    terimler = {z for t in sozluk for z in (t.zh or "").split("/") if len(z) >= EN_AZ - 3}
+    terimler = {z for t in [*sozluk, *lotm.kabiliyet_terimleri(sozluk)] for z in (t.zh or "").split("/") if len(z) >= EN_AZ - 3}
     adaylar = _eslesmeler(kurulumlar, _gelecek(no), terimler - sabit_anahtarlar)
     satirlar = [
         f"# Bölüm {no} · İleride yinelenen Çince dizeler", "",

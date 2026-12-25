@@ -355,6 +355,7 @@ class Kaynaklar:
 
     terimler: list = field(default_factory=list)  # sozluk + words.md Terim'leri
     salahiyetler: list = field(default_factory=list)
+    kabiliyetler: list = field(default_factory=list)  # lotm.kabiliyetler_yukle()
     ayrilmis: list = field(default_factory=list)  # ayrilmis.Ayrilmis
     metinler: dict = field(default_factory=dict)  # ad -> ham metin (words.md, ses haritalari)
     sablonlar: dict = field(default_factory=dict)  # bolum no -> sablon metni
@@ -383,6 +384,11 @@ class Kaynaklar:
                     lotm.Terim(tr=str(k["turkce"]), zh=str(k.get("cince") or ""),
                                kategori="salahiyet")
                 )
+        for k in self.kabiliyetler:
+            n = tr_norm(k["turkce"])
+            if n not in self.tr_dizin:  # sozlukte olan ad oradan bulunur
+                self.tr_dizin[n] = [lotm.Terim(tr=k["turkce"], zh=k["cince"],
+                                               kategori="kabiliyetler.yml")]
         self.sablon_satirlari = {
             no: sablon_satirlari(m, self.zh_yanlar.get(no)) for no, m in self.sablonlar.items()
         }
@@ -423,6 +429,7 @@ def yukle(no: int, sablon_klasoru: Path = SABLONLAR, *, tum_gecmis: bool = False
     return Kaynaklar(
         terimler=sozluk.terimler,
         salahiyetler=salahiyetler,
+        kabiliyetler=lotm.kabiliyetler_yukle(),
         ayrilmis=AY.kayitlar(
             [t for t in sozluk.terimler if not t.kategori.startswith(lotm.KELIME_KATEGORI)],
             [t for t in sozluk.terimler if t.kategori.startswith(lotm.KELIME_KATEGORI)],

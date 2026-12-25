@@ -273,7 +273,8 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
     assert ekler["kaynak.txt"] == f"===== GİRDİ: kaynak.md =====\n¶1\nZH: {cince}\nEN: A test\n"
     assert "267 ¶1 (ZH)" in ekler["yanki_defteri.txt"]
     assert "===== GİRDİ: yanki_adaylari.md =====" in ekler["yanki_defteri.txt"]
-    for yol in [*SB.beceri_dosyalari(), *(y for _, y, _ in SB.girdiler(86, klasor) if y.is_file())]:
+    for yol in [*SB.beceri_dosyalari(), *(y for e, y, _ in SB.girdiler(86, klasor)
+                                              if y.is_file() and e != "abilities")]:
         belge = f"===== GİRDİ: {yol.name} =====\n{yol.read_text(encoding='utf-8')}"
         assert sum(belge in ek for ek in ekler.values()) == 1
     istem = (klasor / "istem.md").read_text(encoding="utf-8")

@@ -30,6 +30,8 @@ import sys
 from pathlib import Path
 
 import lotm
+from turkce import tr_kucult
+
 
 def kelimeler_yukle(yol=None):
     """words.md maddeleri -- artik lotm.kelimeler_yukle (tek ayristirici;
@@ -56,6 +58,14 @@ def yaz(t, notlar=False):
         print(f"    not: {t.cevirmen_notu}")
 
 
+def kabiliyet_ara(sorgu):
+    """kabiliyetler.yml'in adli kabiliyetleri: Turkce, Ingilizce ya da Cince adda gecenler."""
+    s = tr_kucult(sorgu)
+    return [k for k in lotm.kabiliyetler_yukle()
+            if s in tr_kucult(k["turkce"]) or sorgu in k["cince"]
+            or sorgu.lower() in str(k["ingilizce"] or "").lower()]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sözlükte Türkçe, İngilizce veya Çince terim ara.",
                                  allow_abbrev=False)
@@ -74,7 +84,9 @@ def main(argv=None):
     if a.eksik:
         sonuc = [t for t in sonuc if not t.zh]
 
-    if not sonuc:
+    kabiliyetler = [] if a.eksik else kabiliyet_ara(sorgu)
+
+    if not sonuc and not kabiliyetler:
         print(f"'{sorgu}' icin eslesme yok.")
         return
 
@@ -82,6 +94,11 @@ def main(argv=None):
     for t in sonuc:
         yaz(t, a.notes)
         print()
+    if kabiliyetler:
+        print(f"Kabiliyet Fihristi (kabiliyetler.yml), {len(kabiliyetler)} eslesme:\n")
+        for k in kabiliyetler:
+            en = f" — {k['ingilizce']}" if k["ingilizce"] else ""
+            print(f"  {k['turkce']}{en}  ({k['cince']})   [{k['yol']} {k['mertebe']}]")
 
 
 if __name__ == "__main__":

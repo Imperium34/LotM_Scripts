@@ -1490,7 +1490,7 @@ class Bolum:
         return girdi_izi([
             self.dosya, self.sablon, lotm.KAYNAK_ZH, *lotm.KAYNAK_EN.glob("*.txt"),
             *self.dosya.parent.glob("*.md"), varsayilan_takvim_yolu(self.dosya.parent),
-            lotm.SOZLUK_YOLU, lotm.SALAHIYET_YOLU, KELIMELER, LINT_KURALLARI, lint / "lint-kurallari.yml",
+            lotm.SOZLUK_YOLU, lotm.SALAHIYET_YOLU, lotm.KABILIYET_YOLU, KELIMELER, LINT_KURALLARI, lint / "lint-kurallari.yml",
             Path(os.environ.get("LOTM_BICIM_TABAN") or lint / "bicim-taban.tsv"),
             Path(os.environ.get("LOTM_SAPKA_TABAN") or lint / "sapka-taban.tsv"),
             BETIKLER / "calistir.sh", BETIKLER / "capa-sozlugu.yml",

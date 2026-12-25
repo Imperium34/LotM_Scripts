@@ -176,6 +176,7 @@ SITE = KOK / "Imperium34.github.io"
 
 SOZLUK_YOLU = SITE / "_data/sozluk.yml"
 SALAHIYET_YOLU = SITE / "_data/salahiyetler.yml"
+KABILIYET_YOLU = SITE / "_data/kabiliyetler.yml"
 BOLUMLER_TR = SITE / "_chapters"
 KAYNAK_EN = KOK / "Source/LotM_Volumes"
 KAYNAK_ZH = KOK / "Source/Lord_of_the_Mysteries_Chinese.txt"
@@ -1716,6 +1717,45 @@ def salahiyetler_yukle(yol=None) -> list:
     return [k for k in kayitlar if isinstance(k, dict) and k.get("cince")]
 
 
+_KABILIYET_TIRNAK = re.compile(r"[“”\"‘’「」『』]")
+
+
+def kabiliyetler_yukle(yol=None) -> list:
+    """
+    kabiliyetler.yml (Kabiliyet Fihristi) icindeki ADLI kabiliyetler: [dict],
+    alanlar cince, turkce, ingilizce, genis, yol, mertebe, bolum_siniri, tarif. Bir cince_ad
+    "a / b", "a、b" ya da "a（b）" ise her parca ayri anahtardir. 权柄 ile biten
+    adlar salahiyettir, salahiyetler.yml'den gelir. Dosya yoksa bos liste.
+    """
+    yol = Path(yol or KABILIYET_YOLU)
+    if not yol.exists():
+        return []
+    with open(yol, encoding="utf-8") as f:
+        veri = yaml_yukle(f) or []
+    if not isinstance(veri, list):
+        raise ValueError(f"{yol}: kokte Yol listesi bekleniyordu")
+    out, gorulen = [], set()
+    for y in veri:
+        for m in y.get("mertebeler") or []:
+            for k in m.get("kabiliyetler") or []:
+                ham = _KABILIYET_TIRNAK.sub("", str(k.get("cince_ad") or "")).strip()
+                if not k.get("ad") or not ham or ham.endswith("权柄"):
+                    continue
+                for z in re.split(r"[/、（）()]", ham):
+                    z = z.strip()
+                    anahtar = (z, k["ad"], y.get("yol"), m.get("mertebe"))
+                    if not z or anahtar in gorulen:
+                        continue
+                    gorulen.add(anahtar)
+                    out.append({
+                        "cince": z, "turkce": str(k["ad"]), "yol": y.get("yol"),
+                        "ingilizce": k.get("ingilizce_ad"), "genis": k.get("genis") is True,
+                        "mertebe": m.get("mertebe"), "bolum_siniri": m.get("bolum_siniri"),
+                        "tarif": k.get("tarif"),
+                    })
+    return out
+
+
 # --------------------------------------------------------------- words.md
 
 _KELIME_MADDE = re.compile(r"^\s*-\s*\*\*([^*]+(?:\*\*\s*[/,]\s*\*\*[^*]+)*)\*\*\s*[—–-]\s*(.*?)\s*$")
@@ -1726,6 +1766,7 @@ _ZH_AD = re.compile(r"(?:[A-Za-z0-9]*[\u3400-\u9fff](?:[\u3400-\u9fff·・]*[\u3
 _TR_OZEL = re.compile(r"[çğıöşüÇĞİÖŞÜâîûÂÎÛ]")
 _PARANTEZ_BLOK = re.compile(r"\(([^()]*)\)")
 KELIME_KATEGORI = "words.md"
+KABILIYET_KATEGORI = f"{KELIME_KATEGORI} › Kabiliyet Fihristi"
 _YAML_YUKLEYICI = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
@@ -1959,13 +2000,51 @@ def kelimeler_yukle(yol=None) -> list:
     return out
 
 
-def sozluk_yukle(yol=None, bicim_koru=False, kelimeler=False) -> Sozluk:
+def kabiliyet_adlari(kelimeler) -> list:
+    """words.md'yi duz metin okuyan lint'ler icin: kelimeler projenin kendi
+    words.md'siyse kabiliyetler.yml'in Turkce adlari, baska dosyaysa []."""
+    if not kelimeler or Path(kelimeler).resolve() != Path(KELIMELER).resolve():
+        return []
+    return list(dict.fromkeys(k["turkce"] for k in kabiliyetler_yukle()))
+
+
+def kabiliyet_terimleri(var=(), yol=None) -> list:
+    """
+    kabiliyetler.yml'in adli kabiliyetleri, denetimler icin Terim olarak:
+    Turkce ad basina bir terim, Cince adlari "/" ile. var'daki terimlerin
+    (sozluk.yml, words.md) tasidigi Cince anahtar atlanir: karar onlarindir
+    (变形 words.md'de gundelik fiil, fihristte Suret Değiştirme). Salahiyet
+    adlari (混乱 Fitne, 召唤 Celp) salahiyetler.yml'indir, tek karakterlikler
+    aranamaz; onlar da atlanir. kategori words.md onekini tasir ki words.md
+    maddelerini ayri sayan betikler bunlari da oyle saysin.
+    """
+    dolu = {z.strip() for t in var for z in re.split(r"[/、，,;；]", t.zh or "")}
+    dolu |= {str(k["cince"]) for k in salahiyetler_yukle()}
+    gruplar: dict = {}
+    for k in kabiliyetler_yukle(yol):
+        if len(k["cince"]) > 1 and k["cince"] not in dolu:
+            gruplar.setdefault(k["turkce"], []).append(k)
+    out = []
+    for tr, ks in gruplar.items():
+        en = list(dict.fromkeys(
+            e.strip() for k in ks for e in str(k["ingilizce"] or "").split("/") if e.strip()))
+        out.append(Terim(
+            tr=tr, en=en[0] if en else None, en_ham=" / ".join(en) or None,
+            zh="/".join(dict.fromkeys(k["cince"] for k in ks)),
+            kategori=KABILIYET_KATEGORI, genis=any(k["genis"] for k in ks),
+        ))
+    return out
+
+
+def sozluk_yukle(yol=None, bicim_koru=False, kelimeler=False, kabiliyetler=True) -> Sozluk:
     """
     sozluk.yml'i yukler.
 
     kelimeler=True (ya da bir yol) ise words.md maddeleri de eklenir.
     Yalnizca OKUYAN denetleyiciler icin: bu terimlerin 'ham'i yoktur,
     yani etiketle/yaz() onlari yazmaz. bicim_koru ile birlikte verilemez.
+    kelimeler=True iken kabiliyetler.yml'in adlari da gelir (bkz.
+    kabiliyet_terimleri); kabiliyetler=False bunu kapatir.
 
     bicim_koru=True ise ruamel.yaml kullanilir ve Terim.ham canli referans
     olur; uzerine yazip .yaz() ile bicimi bozmadan kaydedebilirsiniz.
@@ -2051,6 +2130,8 @@ def sozluk_yukle(yol=None, bicim_koru=False, kelimeler=False) -> Sozluk:
 
     if kelimeler:
         terimler += kelimeler_yukle(None if kelimeler is True else kelimeler)
+        if kelimeler is True and kabiliyetler:
+            terimler += kabiliyet_terimleri(terimler)
 
     return Sozluk(terimler, veri, _yaml=y, _yol=yol)
 

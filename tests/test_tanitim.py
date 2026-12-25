@@ -385,9 +385,9 @@ def yapim(fikir, tmp_path, monkeypatch):
     (kok / "Tools/Prompts").mkdir(parents=True)
     (kok / "Tools/Prompts/lotm_tanitim_yapim.md").write_text("# Yapım\n", encoding="utf-8")
     (kok / "Tools/words.md").write_text("sözlük\n", encoding="utf-8")
-    (kok / "Scripts/Reports/handoff").mkdir(parents=True)
-    (kok / "Scripts/Reports/handoff/00_durum.md").write_text("durum\n", encoding="utf-8")
-    (kok / "Scripts/Reports/baska-is").mkdir()
+    (kok / "Tools/handoffs").mkdir(parents=True)
+    (kok / "Tools/handoffs/00_durum.md").write_text("durum\n", encoding="utf-8")
+    (kok / "Scripts/Reports/baska-is").mkdir(parents=True)
     (kok / "yedek").mkdir()
     monkeypatch.setattr(CLI.lotm, "KOK", kok)
     monkeypatch.setattr(CLI, "CIKTILAR", tmp_path / "rapor/tanitim")
@@ -442,7 +442,7 @@ def test_yarim_kalan_sahne_kenara_alinir_ve_yapim_yeniden_calisir(fikir, yapim):
     assert (yapim.dizin / "yapim.json").is_file()
 
 
-@pytest.mark.parametrize("hedef_yol", ["Tools/words.md", "Tools/yeni.md", "Scripts/Reports/handoff/00_durum.md"])
+@pytest.mark.parametrize("hedef_yol", ["Tools/words.md", "Tools/yeni.md", "Tools/handoffs/00_durum.md"])
 def test_sahne_disina_yazan_yapim_reddedilir(fikir, yapim, hedef_yol):
     a = type("A", (), {})()
 

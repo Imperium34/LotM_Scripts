@@ -889,6 +889,7 @@ Bölüm ve çeviri
   ./calistir.sh durum --bekleyen          İşlem bekleyen bölümler ve komutları
   ./calistir.sh bolum [N]                 Tek bölümü denetle (varsayılan: son bölüm)
   ./calistir.sh hazirla N | once N | sablon N
+  ./calistir.sh sablon A-B [--motor claude] [--kuru|--kontrol]   Şablonları sırayla üret, yeni terimleri karşılaştır
   ./calistir.sh cevir N [--sonra] [--hazirla|--kuru] [--model M]
   ./calistir.sh sonra N|A-B|N,M [--otomatik [adım...]]
   ./calistir.sh okuma N|A-B|N,M [--otomatik] [--kararlar]

@@ -173,9 +173,9 @@ def kayitlar(sozluk_terimleri, kelime_terimleri, salahiyetler) -> list:
 
 def yukle() -> list:
     """Diskteki sozluklerden butun kayitlar."""
-    return kayitlar(
-        lotm.sozluk_yukle().terimler, lotm.kelimeler_yukle(), lotm.salahiyetler_yukle()
-    )
+    sozluk, kelimeler = lotm.sozluk_yukle().terimler, lotm.kelimeler_yukle()
+    kelimeler += lotm.kabiliyet_terimleri([*sozluk, *kelimeler])
+    return kayitlar(sozluk, kelimeler, lotm.salahiyetler_yukle())
 
 
 @lru_cache(maxsize=None)
@@ -183,6 +183,13 @@ def _desen(kelime: str):
     # Buyuk harfle baslayan ayrilmis sozcuk (Mertebe, salahiyet) harf
     # duyarli aranir: "Ay" Mertebesi siradan "ay"i yakalamamali.
     return lotm.desen_kur(kelime, harf_duyarli=kelime[:1].isupper())
+
+
+# Kisa yasakli/ayrilmis sozcuklerin ekli bicimle eslesen ayri sozcukleri:
+# "dok" + ekfiil "-uz" / "-san" -> sayi adlari "dokuz" / "doksan".
+_YANLIS_ESLESME = {
+    "dok": frozenset({"dokuz", "doksan"}),
+}
 
 
 def icerenler(metin: str, kayit_listesi: list, turler=TURLER) -> list:
@@ -195,8 +202,11 @@ def icerenler(metin: str, kayit_listesi: list, turler=TURLER) -> list:
     for k in sorted(kayit_listesi, key=lambda k: -len(k.kelime)):
         if k.tur not in turler or len(k.kelime) < 2:
             continue
+        haric = _YANLIS_ESLESME.get(tr_kucult(k.kelime), ())
         for m in _desen(k.kelime).finditer(metin):
             a, b = m.span()
+            if haric and tr_kucult(metin[a:b]) in haric:
+                continue
             if any(x <= a and b <= y and (x, y) != (a, b) for x, y in kapali):
                 continue
             kapali.append((a, b))

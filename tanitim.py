@@ -94,20 +94,16 @@ def claude_korumali_alan_denetle():
 def depo_izi(*haric):
     """Depo dosyalarının {göreli yol: (mtime_ns, boyut)} izi.
 
-    yedek/ ve Scripts/Reports/ (handoff/ dışında) başka işlerin çıktısıdır, izlenmez."""
+    yedek/ ve Scripts/Reports/ başka işlerin çıktısıdır, izlenmez."""
     kok = lotm.KOK.resolve()
-    atla = {kok / "yedek", *(Path(h).resolve() for h in haric)}
-    raporlar = kok / "Scripts/Reports"
+    atla = {kok / "yedek", kok / "Scripts/Reports", *(Path(h).resolve() for h in haric)}
     iz = {}
     for yer, klasorler, dosyalar in os.walk(kok):
         yer = Path(yer)
         klasorler[:] = [
             k for k in klasorler
             if k not in IZ_DISI_ADLAR and yer / k not in atla
-            and not (yer == raporlar and k != "handoff")
         ]
-        if yer == raporlar:
-            continue
         for ad in dosyalar:
             yol = yer / ad
             try:

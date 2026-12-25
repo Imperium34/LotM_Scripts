@@ -46,7 +46,7 @@ SABLONLAR = Path(os.environ.get("LOTM_SABLONLAR") or KOK / "Tools" / "Schemas")
 HAZIRLIK = BETIKLER / "Reports" / "hazirlik"
 RAPOR = Path(os.environ.get("LOTM_ONCE_RAPOR") or BETIKLER / "Reports" / "once")
 # Döküm, dizin ve denetimin ortak verileri.
-VERILER = [lotm.SOZLUK_YOLU, lotm.SALAHIYET_YOLU, lotm.KELIMELER]
+VERILER = [lotm.SOZLUK_YOLU, lotm.SALAHIYET_YOLU, lotm.KABILIYET_YOLU, lotm.KELIMELER]
 
 
 def bayat_mi(cikti: Path, kaynaklar: list) -> bool:

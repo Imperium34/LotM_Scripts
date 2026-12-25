@@ -2173,6 +2173,63 @@ def _terim_satirlari(e: Eslesme, zh, notlar: bool, no: int | None = None) -> lis
     return out
 
 
+def kabiliyetleri_bul(zh: str | None, kayitlar: list, zh_hepsi: list, eslesmeler: list,
+                      salahiyetler: list = ()) -> tuple:
+    """
+    (gosterilecek, ayni) -- kabiliyetler.yml'deki adli kabiliyetlerden bu
+    bolumun Cincesinde gecenler.
+
+    gosterilecek: [(cince, kayitlar, sayi, tirnakli, sozlukteki karsiliklar)],
+    okuma sirasiyla. ayni: karsiligi 1. bolumde zaten ayni bicimde duran
+    kabiliyet sayisi; tekrar yazilmaz. Ayni zamanda salahiyet adi olan
+    (知识 Marifet, 欲望 Hevâ) 2. bolumun isidir, buraya girmez.
+    """
+    if not zh:
+        return [], 0
+    salahiyet_zh = {str(k["cince"]).strip() for k in salahiyetler}
+    gruplar: dict = {}
+    for k in kayitlar:
+        z = k["cince"]
+        if len(z) > 1 and z in zh and z not in salahiyet_zh:  # tek karakter (门, 光...) her yerde gecer
+            gruplar.setdefault(z, []).append(k)
+    if not gruplar:
+        return [], 0
+    hepsi = set(zh_hepsi) | {k["cince"] for k in kayitlar}
+    sozlukte: dict = {}
+    for e in eslesmeler:
+        for z in _zh_parcalari(e.terim):
+            sozlukte.setdefault(z, []).append(e.terim)
+    bulunan, ayni = [], 0
+    for z, ks in gruplar.items():
+        desen = lotm.zh_desen(z, [b for b in hepsi if z in b and b != z])
+        konumlar = [m.start() for m in desen.finditer(zh)]
+        if not konumlar:
+            continue
+        terimler = sozlukte.get(z, [])
+        bicimler = {tr_kucult(b) for t in terimler for b in t.tr_bicimleri()}
+        if all(tr_kucult(k["turkce"]) in bicimler for k in ks):
+            ayni += 1
+            continue
+        tirnakli, _duz = _tirnak_dagilimi(zh, {z: konumlar})
+        karsiliklar = list(dict.fromkeys(t.tr for t in terimler))
+        bulunan.append((z, ks, len(konumlar), tirnakli, karsiliklar, konumlar[0]))
+    bulunan.sort(key=lambda x: x[-1])
+    return [b[:-1] for b in bulunan], ayni
+
+
+def _kabiliyet_satirlari(z, ks, sayi, tirnakli, karsiliklar, no) -> list:
+    adlar = " / ".join(dict.fromkeys(k["turkce"] for k in ks))
+    yerler = ", ".join(dict.fromkeys(f"{k['yol']} {k['mertebe']}" for k in ks))
+    out = [f"- **{adlar}** ← {z}  ·  {yerler}, bölümde ×{sayi} (tırnaklı ×{tirnakli})"]
+    if karsiliklar:
+        out.append(f"  - sözlükte / words.md'de aynı anahtar: **{', '.join(karsiliklar)}**; "
+                   f"hangisinin kastedildiği bağlamdan seçilir")
+    acik = [k for k in ks if k.get("tarif") and (_sayi(k.get("bolum_siniri")) or 0) <= no]
+    if acik:
+        out.append(f"  - tarif: {_tek_satir(acik[0]['tarif'], 200)}")
+    return out
+
+
 def yaz_dokum(
     no,
     zh,
@@ -2189,6 +2246,8 @@ def yaz_dokum(
     kokler=None,
     capa=(),
     koklu=(),
+    kabiliyetler=(),
+    kabiliyet_ayni=0,
 ) -> str:
     """Sablon ureticisinin okudugu dokum: yalniz bu bolume ait kararlar."""
     # Yalniz baslikta gecen TEK kelime hic eslestirilmez; dokumde gurultudur
@@ -2312,6 +2371,20 @@ def yaz_dokum(
             "权柄/象征/神国 yok); salahiyet karşılığı dayatılmaz: "
             + ", ".join(f"{k['turkce']} ×{n}" for k, n, _i in siradan)
         )
+
+    # ---- 2b
+    out += ["", "### 2b. Kabiliyet Fihristi (kabiliyetler.yml)", ""]
+    out.append(
+        "Çincesi bu bölümde geçen adlı kabiliyetler. Sözcük bir kabiliyetin adı olarak geçiyorsa "
+        "karşılık karara bağlanmıştır; sıradan anlamda geçiyorsa (伪装, 开门) dayatılmaz."
+    )
+    if kabiliyet_ayni:
+        out.append(f"\n{kabiliyet_ayni} kabiliyetin karşılığı 1. bölümde zaten aynı; burada yinelenmedi.")
+    out.append("")
+    if not kabiliyetler:
+        out.append("_başka yok_" if kabiliyet_ayni else "_yok_")
+    for k in kabiliyetler:
+        out += _kabiliyet_satirlari(*k, no)
 
     # ---- 3
     out += ["", "## 3. Sözlükte olmayan adaylar", ""]
@@ -2552,10 +2625,12 @@ class Kaynak:
     tr_bolumler: list
     sozcukler: object  # Korpus
     capa: dict
+    kabiliyetler: list = field(default_factory=list)
 
 
 def kaynak_yukle() -> Kaynak:
-    sozluk = lotm.sozluk_yukle(kelimeler=True)
+    # kabiliyetler.yml §1'e degil §2b'ye girer
+    sozluk = lotm.sozluk_yukle(kelimeler=True, kabiliyetler=False)
     salahiyetler = lotm.salahiyetler_yukle()
     zh_hepsi = sorted(
         {z for t in sozluk.terimler for z in _zh_parcalari(t)}
@@ -2584,7 +2659,7 @@ def kaynak_yukle() -> Kaynak:
         capa = {}
     return Kaynak(
         sozluk.terimler, salahiyetler, zh_hepsi, zh_bolumler, en_bolumler, tr_bolumler,
-        sozcukler, capa,
+        sozcukler, capa, lotm.kabiliyetler_yukle(),
     )
 
 
@@ -2610,6 +2685,8 @@ class Hazirlik:
     obekler: list
     obek_yontemi: str
     obek_tarandi: bool
+    kabiliyetler: list = field(default_factory=list)
+    kabiliyet_ayni: int = 0
 
 
 def hazirla_bolum(
@@ -2720,11 +2797,14 @@ def hazirla_bolum(
             sahipler.setdefault(str(z), (str(v), str(v)))
     koklu = kok_isabetleri(zh, sahipler, en_adaylar, len(en or ""))
 
+    kabiliyetler, kabiliyet_ayni = kabiliyetleri_bul(
+        zh, kay.kabiliyetler, zh_hepsi, eslesmeler, salahiyetler)
+
     return Hazirlik(
         no, zh, en, terimler, eslesmeler, salahiyet_bulunan, salahiyet_siradan,
         zh_adaylar, en_adaylar, takma_adlar, sozcukler, son_yayim, capa_listesi, koklu,
         cevrilmis_kokler(terimler, sozcukler), obekler, obek_yontemi,
-        bool(zh) and obek,
+        bool(zh) and obek, kabiliyetler, kabiliyet_ayni,
     )
 
 
@@ -2789,6 +2869,8 @@ def main() -> int:
         kokler=h.kokler,
         capa=h.capa_listesi,
         koklu=h.koklu,
+        kabiliyetler=h.kabiliyetler,
+        kabiliyet_ayni=h.kabiliyet_ayni,
     )
     if a.cikti:
         lotm.atomik_yaz(a.cikti, metin)

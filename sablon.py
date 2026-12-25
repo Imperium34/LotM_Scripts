@@ -23,6 +23,8 @@ Sonra once.py N calisir: sablon_denetle -> Reports/once/Ch_N/sablon_denetimi.md.
 Kullanim:
     sablon.py 86                  uret, Tools/Schemas'a kopyala, denetle
     sablon.py 86 --kuru           model olmadan istem, kaynak ve yankı adayları
+    sablon.py 166-167 --motor claude   bolumleri sirayla uret, yeni terimleri karsilastir
+                                 (--kuru plan, --kontrol yalniz karsilastirma; bkz. sablon_parti.py)
     sablon.py 86 --manuel        Reports/sablon/Ch_86-manuel/'e web sohbeti girdilerini yaz
                                  (istem.md'yi yapistir, ekler/'deki dosyalari ekle)
     sablon.py 86 --uzerine-yaz    var olan Tools/Schemas/Ch_86.md'yi yedekleyip degistir
@@ -62,6 +64,7 @@ sys.path.insert(0, str(BETIKLER / "harita"))
 
 import lotm  # noqa: E402
 import motorlar as M  # noqa: E402
+import sablon_parti as P  # noqa: E402
 import yanki_adaylari  # noqa: E402
 
 KOK = Path(os.environ.get("LOTM_KOK") or BETIKLER.parent)
@@ -69,6 +72,7 @@ TOOLS = KOK / "Tools"
 HARITALAR = TOOLS / "Voice_Maps"
 PROMPTS = TOOLS / "Prompts"
 SITE = KOK / "Imperium34.github.io"
+KABILIYETLER = SITE / "_data" / "kabiliyetler.yml"
 SABLONLAR = Path(os.environ.get("LOTM_SABLONLAR") or TOOLS / "Schemas")
 KELIMELER = Path(os.environ.get("LOTM_KELIMELER") or TOOLS / "words.md")
 HAZIRLIK = BETIKLER / "Reports" / "hazirlik"
@@ -276,6 +280,7 @@ def girdiler(no: int, klasor: Path) -> list[tuple[str, Path, str]]:
         ("voicemaps (tam)", HARITALAR / "Klein.md", "ara"),
         ("voicemaps (tam)", HARITALAR / "Side_Character_Maps.md", "ara"),
         ("glossary", KELIMELER, "ara"),
+        ("abilities", KABILIYETLER, "ara"),
         ("echo (tam)", HARITALAR / "Echo_Notes.md", "ara"),
     ]
 
@@ -532,6 +537,8 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
     aday_yolu = klasor / yanki_adaylari.RAPOR_ADI
     try:
         liste = girdiler(no, klasor)
+        if manuel:  # ~1 MB; web ekine girmez, bolumdekiler terim dokumunun 2b'sinde
+            liste = [g for g in liste if g[0] != "abilities"]
     except FileNotFoundError as e:
         print(f"HATA: {e}")
         return None, 1
@@ -562,6 +569,12 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
     except (OSError, UnicodeError) as e:
         print(f"HATA: bölümün Yankı girişleri hazırlanamadı ({e})")
         return None, 1
+
+    if not manuel:
+        P.bekleyen_yaz(no, klasor, metin)
+        if (klasor / P.BEKLEYEN).is_file():
+            konum = next(i for i, g in enumerate(liste) if g[0] == "previous_template")
+            liste.insert(konum, ("pending_proposals", klasor / P.BEKLEYEN, "oku"))
 
     paket = None
     if manuel:
@@ -873,6 +886,9 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
 
 
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and P.ARALIK.fullmatch(argv[0]):
+        return P.main(argv)
     a = _arguman_cozumle(argv)
     no = a.no
     if a.manuel:

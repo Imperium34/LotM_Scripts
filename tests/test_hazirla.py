@@ -442,3 +442,85 @@ def test_kaynak_bir_kez_bolum_bolum_hazirlanir():
     h = H.hazirla_bolum(1, kay)
     assert [(e.terim.tr, e.nasil, e.sayi) for e in h.eslesmeler] == [("kehanet", "zh", 1)]
     assert h.son_yayim == 1 and H.hazirla_bolum(2, kay) is None
+
+
+def _kab(cince, turkce, sinir=1, tarif="Tarif."):
+    return {"cince": cince, "turkce": turkce, "yol": "Kâhin Yolu", "mertebe": 8,
+            "bolum_siniri": sinir, "tarif": tarif}
+
+
+def test_kabiliyetler_dokumde_yinelenmeden_cikar():
+    ayni = _t("Ateş Sıçrayışı", "Flaming Jump", "火焰跳跃", kategori="words.md › Beyonder Abilities")
+    farkli = _t("döngü", "cycle", "循环", kategori="words.md › Period Vocabulary")
+    zh = "他用“风刃”，又用火焰跳跃，陷入循环。水银之躯。"
+    es = [H.Eslesme(ayni, "zh", 1, 0), H.Eslesme(farkli, "zh", 1, 0)]
+    kayitlar = [_kab("火焰跳跃", "Ateş Sıçrayışı"), _kab("循环", "Deveran"), _kab("风刃", "Rüzgâr Kılıcı"),
+                _kab("水银之躯", "Cıva Beden", sinir=900, tarif="Gizli tarif."), _kab("血", "Kan"),
+                _kab("银之躯", "Parça"), _kab("陷入", "Salahiyet")]
+    bulunan, n = H.kabiliyetleri_bul(zh, kayitlar, ["火焰跳跃", "循环"], es, [{"cince": "陷入"}])
+    assert n == 1
+    assert [b[0] for b in bulunan] == ["风刃", "循环", "水银之躯"]  # okuma sirasi; tek harf ve parca yok
+    md = H.yaz_dokum(50, zh, None, es, [], [], [], [], 49, kabiliyetler=bulunan, kabiliyet_ayni=n)
+    bolum = md.split("### 2b.")[1].split("## 3.")[0]
+    assert "**Rüzgâr Kılıcı** ← 风刃" in bolum and "(tırnaklı ×1)" in bolum
+    assert "**döngü**" in bolum and "Gizli tarif" not in bolum
+    assert "Ateş Sıçrayışı" not in bolum
+
+
+def test_kabiliyetler_yukle_anahtarlari_ayirir(tmp_path):
+    yol = tmp_path / "k.yml"
+    yol.write_text("""- yol: X Yolu
+  mertebeler:
+  - mertebe: 5
+    bolum_siniri: 10
+    kabiliyetler:
+    - {ad: Kukla Asker, cince_ad: 以偶为兵（撒豆成兵）}
+    - {ad: Mucize, cince_ad: “奇迹”权柄}
+    - {ad: null, tarif: adsız}
+""", encoding="utf-8")
+    assert [(k["cince"], k["turkce"]) for k in lotm.kabiliyetler_yukle(yol)] == [
+        ("以偶为兵", "Kukla Asker"), ("撒豆成兵", "Kukla Asker")]
+    assert lotm.kabiliyetler_yukle(tmp_path / "yok.yml") == []
+
+
+KAB_YML = """\
+- yol: Hilebaz Yolu
+  mertebeler:
+  - mertebe: 7
+    kabiliyetler:
+    - ad: Ateşe Hükmetme
+      cince_ad: “操纵火焰”
+      ingilizce_ad: Flame Controlling
+    - ad: Suret Değiştirme
+      cince_ad: 变形
+    - ad: Fitne
+      cince_ad: 混乱
+    - ad: Kapı Açma
+      cince_ad: 开门
+      genis: true
+"""
+
+
+def test_denetimler_kabiliyetleri_okur(tmp_path, monkeypatch):
+    """Kabiliyetler sozluk_yukle(kelimeler=True) ile gelir; words.md'nin
+    anahtari (变形) ve salahiyet adi (混乱) onlara birakilir."""
+    (tmp_path / "s.yml").write_text("- terim: Ruhaniyet\n  cince: 灵性\n", encoding="utf-8")
+    (tmp_path / "k.yml").write_text(KAB_YML, encoding="utf-8")
+    (tmp_path / "sal.yml").write_text("salahiyetler:\n- cince: 混乱\n  turkce: Fitne\n", encoding="utf-8")
+    w = tmp_path / "words.md"
+    w.write_text("## X\n\n- **biçim değiştir-** — transform (变形)\n", encoding="utf-8")
+    monkeypatch.setattr(lotm, "KABILIYET_YOLU", tmp_path / "k.yml")
+    monkeypatch.setattr(lotm, "SALAHIYET_YOLU", tmp_path / "sal.yml")
+    monkeypatch.setattr(lotm, "KELIMELER", w)
+
+    def al(**k):
+        ts = lotm.sozluk_yukle(tmp_path / "s.yml", **k).terimler
+        return {t.tr: t for t in ts if t.kategori == lotm.KABILIYET_KATEGORI}
+
+    k = al(kelimeler=True)
+    assert set(k) == {"Ateşe Hükmetme", "Kapı Açma"}
+    assert (k["Ateşe Hükmetme"].zh, k["Ateşe Hükmetme"].en) == ("操纵火焰", "Flame Controlling")
+    assert k["Kapı Açma"].genis and not k["Ateşe Hükmetme"].genis
+    assert not al() and not al(kelimeler=True, kabiliyetler=False) and not al(kelimeler=w)
+    assert "Suret Değiştirme" in lotm.kabiliyet_adlari(w)
+    assert lotm.kabiliyet_adlari(tmp_path / "baska.md") == []

@@ -83,3 +83,13 @@ def test_dizin_yol_sirasi_ve_bolumler():
     assert "- **Denizci Yolu:** 9 Denizci (Sailor) · 7 Gemici (Seafarer)" in md
     assert '- **falcı** — "falcı" kullanılmaz  ·  madde: kâhin' in md
     assert md.index("## 1.") < md.index("## 2.")
+
+
+def test_dok_dokuz_ve_doksanla_eslesmez():
+    ks = [A.Ayrilmis("dok", "yasak", "Doğu Balam Tersanesi", not_='"dok" yazılmaz _280_')]
+    assert A.icerenler("dokuz kıdemli diyakoz ve doksan asker", ks) == []
+    assert A.icerenler("Dokuzuncu Mertebe", ks) == []
+    assert [(m[a:b], k.kelime) for m in ["doklar", "dokta"] for k, (a, b) in A.icerenler(m, ks)] == [
+        ("doklar", "dok"),
+        ("dokta", "dok"),
+    ]

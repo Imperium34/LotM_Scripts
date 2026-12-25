@@ -582,13 +582,15 @@ def denetle(kayitlar, bolumler, cumle_ici_yuksek=False, maske=()) -> Bulgular:
 
 def kelime_maskesi(sozluk) -> list:
     """
-    words.md'deki cok kelimeli adlar, glossary'de AYNI ad yoksa. Aynisi
+    words.md ve kabiliyetler.yml'deki cok kelimeli adlar, glossary'de AYNI ad yoksa. Aynisi
     varsa maske glossary teriminin kendisini gizlerdi.
     """
     sozluk_adlari = {tr_kucult(t.tr) for t in sozluk.terimler if t.tr}
+    kelimeler = lotm.kelimeler_yukle()
+    kelimeler += lotm.kabiliyet_terimleri([*sozluk.terimler, *kelimeler])
     return [
         lotm.desen_kur(t.tr)
-        for t in lotm.kelimeler_yukle()
+        for t in kelimeler
         if t.tr and len(t.tr.split()) > 1 and tr_kucult(t.tr) not in sozluk_adlari
     ]
 

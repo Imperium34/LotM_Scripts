@@ -109,7 +109,7 @@ def bolum_denetimi(bolum: sonra.Bolum) -> tuple[str, bool]:
     yol = max((p for p in yollar if p.is_file()), key=lambda p: p.stat().st_mtime_ns, default=None)
     if yol is None:
         return "rapor eksik", True
-    kaynaklar = [bolum.dosya, bolum.sablon, lotm.SOZLUK_YOLU, lotm.KELIMELER, lotm.KAYNAK_ZH,
+    kaynaklar = [bolum.dosya, bolum.sablon, lotm.SOZLUK_YOLU, lotm.KELIMELER, lotm.KABILIYET_YOLU, lotm.KAYNAK_ZH,
                   *lotm.KAYNAK_EN.glob("*.txt"), takvim_denetle.varsayilan_takvim_yolu(bolum.dosya.parent)]
     eskimis = once.bayat_mi(yol, kaynaklar)
     metin = _oku(yol)
