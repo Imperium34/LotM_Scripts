@@ -692,18 +692,17 @@ _KELIME_MADDE = re.compile(r"^- \*\*(.+?)\*\*")
 
 
 def kelime_bilesikleri(yol=None) -> set[str]:
-    """words.md maddelerindeki, her sözcüğü büyük harfli bileşik adlar
+    """words.md maddelerindeki (ve kabiliyetler.yml'deki), her sözcüğü büyük harfli bileşik adlar
     ('ve' serbest; '/' ve ';' seçenekleri ayrı; virgül, tırnak, ayraç
     taşıyanlar atlanır)."""
     yol = Path(yol or lotm.KELIMELER)
     if yol not in _KELIME_ONBELLEK:
         bul = set()
         if yol.exists():
-            for satir in yol.read_text(encoding="utf-8").splitlines():
-                m = _KELIME_MADDE.match(satir)
-                if not m:
-                    continue
-                for s in re.split(r"\s*[/;]\s*", m.group(1)):
+            maddeler = [m.group(1) for satir in yol.read_text(encoding="utf-8").splitlines()
+                        if (m := _KELIME_MADDE.match(satir))]
+            for ad in maddeler + lotm.kabiliyet_adlari(yol):
+                for s in re.split(r"\s*[/;]\s*", ad):
                     s = s.strip()
                     if re.search(r"[,()'\u2019\"«»0-9]", s):
                         continue
@@ -1312,6 +1311,8 @@ def turkce_adlar(sozluk_yolu=None, kelimeler_yolu=None) -> set:
             m = re.match(r"^\s*-\s*\*\*(.+?)\*\*\s*(?:—|-|:)?\s*([^(;]*)", satir)
             if m:
                 ciftler.append((m.group(1), m.group(2)))
+        if Path(kelimeler_yolu).resolve() == Path(lotm.KELIMELER).resolve():
+            ciftler += [(k["turkce"], k["ingilizce"]) for k in lotm.kabiliyetler_yukle()]
     out = set()
     for tr, en in ciftler:
         en_k = set(re.findall(r"[A-Za-z]+", en or ""))

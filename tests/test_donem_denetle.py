@@ -35,6 +35,14 @@ def test_ozdes_sayim():
     assert D.ozdes_sayim(METIN, KURAL) == [("durum", 2, "vaziyet", 1)]
 
 
+def test_kadans_yogunluk_ic_sesi_atlar():
+    k = {**KURAL, "kadans": ["müsterih", "vuku", "kâfi"]}
+    metin = "---\ntitle: x\n---\n\nMüsterih olabilirsiniz. _Bu kâfi değil._\n\nHadise vuku buldu."
+    oran, bulunan = D.kadans_yogunluk(metin, k)
+    assert [b.lower() for b in bulunan] == ["müsterih", "vuku"]
+    assert oran > 0
+
+
 def test_bolum_listesi():
     assert D.bolum_listesi("3,5-6") == [3, 5, 6]
 

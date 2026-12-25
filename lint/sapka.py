@@ -107,7 +107,7 @@ for _yol in (Path(__file__).resolve().parent, Path(__file__).resolve().parent.pa
         sys.path.insert(0, str(_yol))
         break
 from turkce import tr_buyut, tr_kucult  # noqa: E402
-from lotm import atomik_yaz  # noqa: E402
+from lotm import atomik_yaz, kabiliyet_adlari  # noqa: E402
 
 # --------------------------------------------------------------------
 # GÜVENLİ: şapkasız biçim -> şapkalı biçim
@@ -323,7 +323,7 @@ def sozluk_adlari(yol=None, kelimeler=None) -> list:
     """
     Sözlükteki bütün Türkçe adlar: terim (parantez içi dahil, ayrı ad
     olarak), arama_adi, mertebe adları; kelimeler verilirse words.md'nin
-    kalın yazılmış maddeleri de.
+    kalın yazılmış maddeleri ve kabiliyetler.yml'in adları da.
     """
     adlar = []
     if yol:
@@ -345,6 +345,7 @@ def sozluk_adlari(yol=None, kelimeler=None) -> list:
             m = _MADDE.match(satir)
             if m:
                 adlar.append(m.group(1))
+        adlar += kabiliyet_adlari(kelimeler)
     out = []
     for ad in adlar:
         out.append(_PARANTEZ.sub(" ", ad))

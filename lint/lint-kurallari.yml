@@ -108,6 +108,34 @@ yasakli:
     yerine: "maden"
   - bicim: "metalik"
     yerine: "madenî"
+  # 24 Ara: kalıp çeviri (calque) yasakları — bağlama göre elle düzeltilir (duzelt: false)
+  - bicim: "yüksek Mertebeli güçlü"
+    yerine: "yüksek Mertebeli (vurgu gerekirse: yüksek Mertebeli Aşkın / kudretli)"
+    duzelt: false
+  - bicim: "yüksek Mertebe güçlü"
+    yerine: "yüksek Mertebeli"
+    duzelt: false
+  - bicim: "savaş gücü"
+    yerine: "güç / kudret / muharebe gücü"
+    duzelt: false
+  - bicim: "gülümsemesini topla"
+    yerine: "gülümsemesi söndü / yüzünden gülümseme silindi"
+    duzelt: false
+  - bicim: "ifadesini topla"
+    yerine: "yüzündeki ifade silindi"
+    duzelt: false
+  - bicim: "göz bebekleri daraldı"
+    yerine: "gözleri irileşti / büyüdü"
+    duzelt: false
+  - bicim: "kendiliğinden sordu"
+    yerine: "söze girdi / kendisi sordu / dayanamayıp sordu"
+    duzelt: false
+  - bicim: "elinden soğuk terler"
+    yerine: "avuçları terledi / buz gibi ter bastı"
+    duzelt: false
+  - bicim: "hangi zamanda olursa olsun"
+    yerine: "her zaman / ne zaman olursa olsun"
+    duzelt: false
 
 # ---------------------------------------------------------------
 # 3. ANLAM AYIRICI DİYAKRİTİKLER
@@ -250,6 +278,12 @@ donem_uyumu:
     - gerek yok
     - çok güzel
     - harika
+    # 24 Ara: kalıp çeviri (calque) adayları (sadece rapor; otomatik değişmez)
+    - dürüst olmak gerekirse
+    - yanlış yönlendir
+    - ifadesi ağırlaştı
+    - karşılık gelen
+    - bir çift göz
   istisna: filanca falanca bayağı trende lazımlık lazımlığ
   # çağdaş varsayılan: dönem karşılığı
   ozdes:
@@ -260,6 +294,14 @@ donem_uyumu:
     önem: ehemmiyet
     eksik: noksan
     yaklaşık: takriben
+  # Edebî kadans (v5.6 §4.1A madde 4; yalnız rapor, kota yok).
+  # Dönem adları (vaziyet/malumat/teferruat) yüksekken bu fiil ve kalıp
+  # katmanının sıfıra düşüp düşmediğini gösterir.
+  kadans: >-
+    temayüz vuku müsterih mütalaa müstesna mukabil haiz riayet
+    fevkalade ziyadesiyle bilakis kâfi harfiyen müşkül tezahür
+    tebarüz tecessüm teşkil tahvil terennüm tefekkür tenezzül
+    müteessir mütebessim mahfuz zaruret vesile meyan
   ozdes_istisna: bilgin bilgiç
 
 # ---------------------------------------------------------------
@@ -464,6 +506,34 @@ ozel_adlar:
     dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # metin + tahmin
   Christina:
     dogru_ekler: ["nın", "ya", "yı", "dan", "da"]  # metin + tahmin
+  Lauwis:
+    dogru_ekler: ["in", "e", "i", "ten", "te"]  # metin + tahmin
+  Noah:
+    dogru_ekler: ["nın", "ya", "yı", "tan", "ta"]  # metin + tahmin
+  Salus:
+    dogru_ekler: ["un", "a", "u", "tan", "ta"]  # metin + tahmin
+  Siur:
+    dogru_ekler: ["un", "a", "u", "dan", "da"]  # metin + tahmin
+  Crestet:
+    dogru_ekler: ["nin", "ye", "yi", "ten", "te"]  # ZH 克雷斯泰 (ünlüyle biter), metinden
+  Ademisaul:
+    dogru_ekler: ["ün", "e", "ü", "den", "de"]  # metin + tahmin
+  Lamud:
+    dogru_ekler: ["un", "a", "u", "dan", "da"]  # metin + tahmin
+  Xio:
+    dogru_ekler: ["nun", "ya", "yu", "dan", "da"]  # metinden
+  Guderian:
+    dogru_ekler: ["ın", "a", "ı", "dan", "da"]  # metinden
+  Balam:
+    dogru_ekler: ["ın", "a", "ı", "dan", "da"]  # metin + tahmin
+  Feysac:
+    dogru_ekler: ["ın", "a", "ı", "dan", "da"]  # metin + tahmin
+  Tron:
+    dogru_ekler: ["un", "a", "u", "dan", "da"]  # metin + tahmin
+  Cesare:
+    dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # İt. ünlüyle biter (Cesare'yi/ye)
+  Wendy:
+    dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # metinden
 
 # ---------------------------------------------------------------
 # 5c. EKLENMİŞ SÜS (sonra.py inceleme katmanı; lint bu anahtarı okumaz)

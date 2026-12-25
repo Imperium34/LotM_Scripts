@@ -56,7 +56,7 @@ sayilir. Cikis kodu degismez.
 KODLAR
 ------
   B01  tirnak dengesi ve cok paragrafli konusma           (§2.1)
-  B02  egri tirnak / egri kesme                            (§9)
+  B02  egri tirnak / egri kesme / tek karakter uc nokta    (§9)
   B03  virgulle kapanan replik ("...," dedi)               (§2.1)
   B04  atiftan sonra iki nokta (dedi: "...")               (§2.1)
   B05  replik basinda uzun cizgi                           (§2.1)
@@ -79,6 +79,8 @@ KODLAR
   K12  bir cumlede uc "ve"                                 (§5)
   K06  kod adi ya da Mertebe adi tirnak icinde             (§9)
   K13  yerel tekrar: bolumlere yayilmis bir kok kisa mesafede (§4.4)
+  K14  ust uste ayni adla baslayan paragraflar (ritim)     (§5)
+  K15  tik/ulac yogunlugu (hafifce, -ip, mekanik sayim)    (§5)
 
 Sapka, nisbet -î ve ozel ad ekleri burada YOK: sapka.py ve ad eki lint'i
 onlari kapsiyor.
@@ -112,7 +114,7 @@ HATA, BAK = "HATA", "BAK"
 
 ACIKLAMA = {
     "B01": "tırnak dengesi / çok paragraflı konuşma",
-    "B02": "eğri tırnak ya da kesme",
+    "B02": "eğri tırnak, kesme ya da tek karakter üç nokta",
     "B03": "virgülle kapanan replik",
     "B04": "iki nokta + çift tırnak (atıf ya da yazılı metin)",
     "B05": "replik başında uzun çizgi",
@@ -134,6 +136,8 @@ ACIKLAMA = {
     "K11": "cümle 'O,' ile açılıyor",
     "K12": "bir cümlede üç 've'",
     "K13": "yerel tekrar (bölümlere yayılmış kök kısa mesafede)",
+    "K14": "üst üste aynı adla başlayan paragraflar",
+    "K15": "tik/ulaç yoğunluğu (hafifçe, -ıp, mekanik sayım)",
     "K06": "kod adı / Mertebe adı tırnak içinde",
 }
 
@@ -631,6 +635,13 @@ def paragraf_kurallari(p: Paragraf, dosya: str, kod_adlari) -> list:
             f"eğri işaret '{m.group()}'; düz \" ya da ' kullanılır",
             m.start(),
         )
+    for m in re.finditer(r"…", t):
+        ekle(
+            "B02",
+            HATA,
+            "tek karakter üç nokta '…'; üç ayrı nokta '...' kullanılır",
+            m.start(),
+        )
 
     # B03: tirnagin kapanisindan hemen once virgul. Turkcede tirnak icindeki
     # cumle kendi noktalamasiyla kapanir: "Gel." dedi.
@@ -971,7 +982,7 @@ def algi_tekrari(paragraflar, dosya):
                         BAK,
                         dosya,
                         p.satir,
-                        f"'{ad}' art arda iki paragrafta; edimi düşür ya da algıyı bedene kaydır",
+                        f"'{ad}' art arda iki paragrafta; edimi düşür ya da kaynakta eşlik eden bir bedensel tepki varsa onu öne çıkar",
                         _kisalt(p.metin, c),
                     )
                 )
@@ -1008,6 +1019,118 @@ def ozne_ve_baglac(p, dosya):
                     _kisalt(p.metin, cumle.start() + cumle.group().find(" ve ")),
                 )
             )
+    return out
+
+
+# K14, K15: ritim ve tekduzelik (v5.6). Kalibre esikler (166 bolum):
+# yalniz uc bolumleri uyarir, HATA degil BAK.
+_K14_ATLA = {
+    "Bu", "O", "Bir", "Her", "Ama", "Ancak", "Ve", "Ne", "Bunun", "Onun",
+    "Şu", "Aynı", "Tam", "Çok", "Bütün", "Tüm", "İlk", "Son", "Daha", "Artık",
+    "Hemen", "Birden", "Sonra", "Yine", "Hâlâ", "İşte", "Eğer", "Gerçi",
+    "Belki", "Acaba", "Yani", "Böylece", "Böyle", "Zaten", "Öte", "İçinde",
+    "Aslında", "Kısa", "Uzun", "İki", "Üç", "Birkaç", "Hayır", "Evet", "Pek",
+    "Hiç", "Sadece", "Yalnız", "Yalnızca", "Buna", "Bunu", "Orada", "Burada",
+    "Şimdi", "Oysa", "Fakat", "Lakin", "Lâkin", "Hem", "Ya", "İlahî", "Tanrı",
+    "Mertebe",
+}
+_K14_BAS = re.compile(r"^([A-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîû]{2,})\b")
+_K15_HAFIFCE = re.compile(r"\b" + tr_desen("hafifçe") + r"\b")
+_K15_IP = re.compile(
+    r"\b(?!(?:sahip|garip|nasip|rahip|tabip|hatip|talip|kâtip|katip|kalıp|kulüp|şurup|grup|rakip|cazip|hazip|tertip|terkip)\b)[a-zçğıöşüâîû]{2,}(?:ıp|ip|up|üp)\b"
+)
+_K15_BU_MASI = re.compile(r"\bBu,\s+[^.!?]+(?:ması|mesi)yd[ıi]\b")
+_K15_BIR_PARCA = re.compile(r"\b" + tr_desen("bir parça") + r"\b")
+_K15_HAFIFCE_ESIK = 6
+
+
+def ritim_ve_tekduzelik(paragraflar, dosya):
+    out = []
+    # K14: ust uste 3+ paragraf ayni ozel adla aciliyor
+    seri = 0
+    onceki = None
+    for p in paragraflar:
+        m = _K14_BAS.match(p.metin)
+        ad = m.group(1) if (m and m.group(1) not in _K14_ATLA) else None
+        if ad and ad == onceki:
+            seri += 1
+            if seri == 3:
+                out.append(
+                    Bulgu(
+                        "K14",
+                        BAK,
+                        dosya,
+                        p.satir,
+                        f"üst üste üç paragraf '{ad}' ile başlıyor; elverdiğince düşürülmüş özne ya da sahne ayrıntısıyla aç",
+                        _kisalt(p.metin, 0),
+                    )
+                )
+        else:
+            onceki = ad
+            seri = 1 if ad else 0
+
+    # K15a: hafifce bolum basina >= 6
+    hafifce_yerleri = [
+        (p, m.start())
+        for p in paragraflar
+        for m in _K15_HAFIFCE.finditer(p.metin)
+    ]
+    if len(hafifce_yerleri) >= _K15_HAFIFCE_ESIK:
+        p0, i0 = hafifce_yerleri[0]
+        out.append(
+            Bulgu(
+                "K15",
+                BAK,
+                dosya,
+                p0.satir,
+                f"bölümde {len(hafifce_yerleri)} kez 'hafifçe' var; bir kısmını başka taşıyıcıyla ver ya da düşür",
+                _kisalt(p0.metin, i0),
+            )
+        )
+
+    # K15b: tek cumlede >= 3 '-ıp' ulaci
+    # K15c: tek cumlede >= 3 'bir parça'
+    # K15d: bolumde >= 2 'Bu, ... -masıydı/-mesiydi'
+    bu_masi_yerleri = []
+    for p in paragraflar:
+        for cumle in re.finditer(r"[^.!?]+", p.metin):
+            cs = cumle.group()
+            if len(_K15_IP.findall(tr_kucult(cs))) >= 3:
+                out.append(
+                    Bulgu(
+                        "K15",
+                        BAK,
+                        dosya,
+                        p.satir,
+                        "tek cümlede üç ya da daha fazla '-ıp' ulacı; ritim düzleşmesin diye nokta, virgül veya farklı bağlaçla böl",
+                        _kisalt(p.metin, cumle.start()),
+                    )
+                )
+            if len(_K15_BIR_PARCA.findall(cs)) >= 3:
+                out.append(
+                    Bulgu(
+                        "K15",
+                        BAK,
+                        dosya,
+                        p.satir,
+                        "tek cümlede üç ya da daha fazla 'bir parça' sayımı; tekdüzeleşiyor",
+                        _kisalt(p.metin, cumle.start()),
+                    )
+                )
+        for m in _K15_BU_MASI.finditer(p.metin):
+            bu_masi_yerleri.append((p, m.start()))
+    if len(bu_masi_yerleri) >= 2:
+        p0, i0 = bu_masi_yerleri[0]
+        out.append(
+            Bulgu(
+                "K15",
+                BAK,
+                dosya,
+                p0.satir,
+                f"bölümde {len(bu_masi_yerleri)} kez 'Bu, ... -masıydı' kalıbı var; mekanik sıralamayı çekimli fiillerle aç",
+                _kisalt(p0.metin, i0),
+            )
+        )
     return out
 
 
@@ -1230,6 +1353,8 @@ def duzeltmeleri_bul(p: "Paragraf") -> list:
         ekle("B02", m.start(), m.end(), '"')
     for m in re.finditer(r"[‘’‚‛]", t):
         ekle("B02", m.start(), m.end(), "'")
+    for m in re.finditer(r"…", t):
+        ekle("B02", m.start(), m.end(), "...")
 
     # B11
     for m in _B11.finditer(t):
@@ -1423,6 +1548,7 @@ def dosyayi_denetle(yol: Path, kod_adlari):
         bulgular += paragraf_kurallari(p, dosya, kod_adlari)
     bulgular += dosya_kurallari(pler, dosya)
     bulgular += algi_tekrari(pler, dosya)
+    bulgular += ritim_ve_tekduzelik(pler, dosya)
     for p in pler:
         bulgular += ozne_ve_baglac(p, dosya)
     tik_bulgu, tik_say = tik_kumeleri(pler, dosya)

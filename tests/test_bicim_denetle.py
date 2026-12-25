@@ -142,3 +142,33 @@ def test_duzelt_uygula_yalniz_guvenliyi_yazar_satirlari_korur(tmp_path, capsys):
     assert '"Gel." dedi Klein. Bir Sterlin\nverdi, sonra durdu.' in sonuc   # satir kirilimi kaldi
     assert '"Ne var ki," dedi Neil, "bizim işimiz."' in sonuc            # atif repligi boluyor: ELLE
     assert sonuc.startswith(FM)
+
+
+def test_b02_tek_karakter_uc_nokta_duzeltilir(tmp_path):
+    assert "B02" in _hatalar(tmp_path, "Sonunda geldi…\n")
+    assert "B02" not in _hatalar(tmp_path, "Sonunda geldi...\n")
+    yol = tmp_path / "0007.md"
+    yol.write_text(FM + "Bekledi… sonra döndü.\n", encoding="utf-8")
+    yazilan = B.duzelt([yol], None, set(), None, uygula=True)
+    assert yazilan == 1
+    assert yol.read_text(encoding="utf-8") == FM + "Bekledi... sonra döndü.\n"
+
+
+def test_k14_k15_ritim_ve_tekduzelik(tmp_path):
+    govde = (
+        "Klein kapıyı açtı.\n\n"
+        "Klein odaya baktı.\n\n"
+        "Klein sandalyeye oturdu.\n\n"
+        "Kapıyı açıp içeri girip ışığı yakıp etrafa baktı.\n\n"
+        "Hafifçe güldü. Hafifçe eğildi. Hafifçe durdu. "
+        "Hafifçe öksürdü. Hafifçe başını salladı. Hafifçe döndü.\n\n"
+        "Bu, sessiz bir odada durmasıydı. Bu, uzun uzun beklemesiydi.\n\n"
+        "Bir parça korku, bir parça öfke ve bir parça hüzün taşıyordu.\n"
+    )
+    kodlar, bulgular = _bulgular(tmp_path, govde)
+    bak_kodlar = [k for k, d in kodlar if d == B.BAK]
+    assert bak_kodlar.count("K14") == 1
+    assert bak_kodlar.count("K15") == 4
+    # HATA degil, yayini durdurmamali
+    assert "K14" not in _hatalar(tmp_path, govde)
+    assert "K15" not in _hatalar(tmp_path, govde)

@@ -79,7 +79,8 @@ def kurallar(yol: Path = KURALLAR) -> dict:
     liste = lambda v: v.split() if isinstance(v, str) else list(v or [])  # noqa: E731
     return {"alinti": liste(d.get("alinti")), "agiz": liste(d.get("agiz")),
             "istisna": liste(d.get("istisna")), "ozdes": dict(d.get("ozdes") or {}),
-            "ozdes_istisna": liste(d.get("ozdes_istisna"))}
+            "ozdes_istisna": liste(d.get("ozdes_istisna")),
+            "kadans": liste(d.get("kadans"))}
 
 
 def desen(kokler: list, istisna: list = ()) -> re.Pattern | None:
@@ -167,6 +168,21 @@ def ozdes_sayim(metin: str, kural: dict | None = None) -> list:
     return out
 
 
+def kadans_yogunluk(metin: str, kural: dict | None = None) -> tuple[float, list[str]]:
+    """(oran_1000, bulunanlar): ic ses haric edebi kadans olcumu (kota yok)."""
+    kural = kural or kurallar()
+    kokler = kural.get("kadans") or []
+    d = desen(kokler)
+    if d is None:
+        return 0.0, []
+    duz = IC_SES.sub(" ", "\n\n".join(bloklar(metin)))
+    kelime = len(re.findall(rf"[{HARF}]+", duz))
+    if not kelime:
+        return 0.0, []
+    eslesenler = [m.group() for m in d.finditer(duz)]
+    return round(1000 * len(eslesenler) / kelime, 1), eslesenler
+
+
 def yogunluk(metin: str) -> dict:
     """lint register sayaci: {"donem": x, "gotik": y} / 1000 sozcuk."""
     try:
@@ -196,6 +212,9 @@ def blok(no: int, metin: str | None = None) -> str:
     if y:
         satirlar.append(f"Yoğunluk (lint register sayacı, /1000 sözcük): dönem {y.get('donem', 0)}, "
                         f"gotik {y.get('gotik', 0)}; dönem tabanı için alt sınır {y.get('hedef_alt')}.")
+    k_oran, k_bul = kadans_yogunluk(metin, kural)
+    satirlar.append(f"Edebî kadans (iç ses hariç, /1000 sözcük, kota yok): {k_oran} ({len(k_bul)} geçiş"
+                    + (f": {', '.join(sorted(set(x.lower() for x in k_bul)))}" if k_bul else "") + ").")
     oz = ozdes_sayim(metin, kural)
     if oz:
         satirlar.append("Çağdaş varsayılan / dönem karşılığı (anlatı + diyalog, iç ses hariç): "
@@ -226,7 +245,8 @@ def main(argv=None) -> int:
         if a.ozet:
             adaylar = tara(metin)
             y = yogunluk(metin)
-            print(f"{no:4}  aday {len(adaylar):3}  dönem {y.get('donem', 0):5}  gotik {y.get('gotik', 0):5}  "
+            k_oran, _ = kadans_yogunluk(metin)
+            print(f"{no:4}  aday {len(adaylar):3}  dönem {y.get('donem', 0):5}  gotik {y.get('gotik', 0):5}  kadans {k_oran:4.1f}  "
                   + " ".join(sorted({x['sozcuk'].lower() for x in adaylar})))
         else:
             print(f"# {no}\n{blok(no, metin)}\n")
