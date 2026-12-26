@@ -595,12 +595,15 @@ def yakin_karar(satir: SablonSatiri, kay: Kaynaklar):
     return None
 
 
-def denetle(metin: str, kay: Kaynaklar, zh_yan: dict | None = None, *, tum_gecmis=False) -> tuple:
+def denetle(metin: str, kay: Kaynaklar, zh_yan: dict | None = None, *, tum_gecmis=False, terim=True) -> tuple:
     """(bulgular, satirlar)"""
     satirlar = sablon_satirlari(metin, zh_yan)
     out = []
     if not metin.strip():
         return [Bulgu("HATA", "Şablon", "", "şablon boş")], satirlar
+    if not terim:
+        out += sizinti(metin)
+        return out, satirlar
     for s in satirlar:
         if s.tereddut:
             continue
@@ -772,6 +775,7 @@ def main() -> int:
     ap.add_argument("--ayrinti", action="store_true", help="her satirin bulundugu yerler")
     ap.add_argument("--yapi", action="store_true", help="kurulacak şablonun bölüm başlığını ve A–E yapısını denetle")
     ap.add_argument("--tum-gecmis", action="store_true", help="eski İngilizce tabanlı karşılaştırmayı tüm şablonlarda çalıştır")
+    ap.add_argument("--terim", action="store_true", help="sözlük, words.md ve önceki şablon terim denetimlerini çalıştır")
     a = ap.parse_args()
     no = a.bolum
     if no is None:
@@ -783,7 +787,7 @@ def main() -> int:
     kay = yukle(no, a.sablonlar, tum_gecmis=a.tum_gecmis)
     yan_yol = zh_yan_yolu(a.sablon)
     zh_yan = zh_yan_oku(yan_yol)
-    bulgular, satirlar = denetle(metin, kay, zh_yan, tum_gecmis=a.tum_gecmis)
+    bulgular, satirlar = denetle(metin, kay, zh_yan, tum_gecmis=a.tum_gecmis, terim=a.terim)
     if a.yapi:
         if metin.strip():
             bulgular = yapi_denetle(metin, no) + bulgular
