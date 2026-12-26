@@ -86,8 +86,11 @@
 #                             duzeltme, triyaj) hazir girdileri ve durum,
 #                             Reports/sonra/Ch_61/. --otomatik [adim]: eksik
 #                             gecisleri claude -p ile yurutur (bkz. sonra.py)
+#      ./calistir.sh hat 61   sablon + cevir + sonra --otomatik tek komutta;
+#                             biten adimlari atlar, ilk hatada durur (bkz. hat.py)
 #      ./calistir.sh incele 61 5_inceleme.md icin yerel inceleme sayfasi: kararlar
-#                             tarayicida kutulara isaretlenir, dosyaya geri yazilir
+#                             tarayicida kutulara isaretlenir, dosyaya geri yazilir;
+#                             uygulaninca bolumun sablon onerileri acilir
 #                             (bkz. inceleme_sunucu.py)
 #      ./calistir.sh telefon [N] [--tailscale | --adres IP]
 #                             tarayıcıda bölüm oku ve paragraf düzenle
@@ -888,18 +891,21 @@ Bölüm ve çeviri
   ./calistir.sh durum [N]                 Durum ve sıradaki komut
   ./calistir.sh durum --bekleyen          İşlem bekleyen bölümler ve komutları
   ./calistir.sh bolum [N]                 Tek bölümü denetle (varsayılan: son bölüm)
+  ./calistir.sh hat N [--tarot-tamam] [--sablon-motor M] [--kuru]
+      Şablon, çeviri ve sonra tek komutta. Biten adımları atlar, ilk hatada durur
   ./calistir.sh hazirla N | once N | sablon N
   ./calistir.sh sablon A-B [--motor claude] [--kuru|--kontrol]   Şablonları sırayla üret, yeni terimleri karşılaştır
   ./calistir.sh cevir N [--sonra] [--hazirla|--kuru] [--model M]
   ./calistir.sh sonra N|A-B|N,M [--otomatik [adım...]]
   ./calistir.sh okuma N|A-B|N,M [--otomatik] [--kararlar]
-  ./calistir.sh incele N|--okuma A-B|--dosya YOL [--tailscale]   --tailscale: telefondan aç
+  ./calistir.sh incele N|--okuma A-B|--dosya YOL [--tailscale] [--sablonsuz] [--bosta-kapan DK]
+      Kararlar, ardından bölümün şablon önerileri. --tailscale: telefondan aç
   ./calistir.sh sayi N|A-B|N,M
   ./calistir.sh kaynak [A-B] [--esik X] [--hepsi]
   ./calistir.sh yanki denetle [--bolum N] | ozet | goster N | tam   Yankı Defteri denetimi ve dönüşümü
   ./calistir.sh ses-okuma kavis "Audrey" 1-147 [--calistir] [--motor M]   Bir karakterin ses kavisi (aşamalar, geçişler)
 
-  ./calistir.sh telefon [N] [--tailscale | --adres IP]   Bölümü tarayıcıda oku ve düzenle
+  ./calistir.sh telefon [N] [--tailscale | --adres IP] [--bosta-kapan DK]   Bölümü tarayıcıda oku ve düzenle
   ./calistir.sh okundu [N|A-B ...] [--geri]             Elle okunan bölümleri işaretle, kaldığın yer
   ./calistir.sh kullanim                 Model abonelik kotaları
   ./calistir.sh bildirim-dene            Telefona deneme bildirimi (LOTM_NTFY_TOPIC)
@@ -962,6 +968,7 @@ case "$komut" in
   kullanim) exec python3 -B "$TOOLS/kullanim.py" "$@" ;;
   once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) bildirimli_calistir python3 "$TOOLS/$komut.py" "$@" ;;
   bildirim-dene) exec python3 -B "$TOOLS/bildirim.py" dene ;;
+  hat) exec python3 -B "$TOOLS/hat.py" "$@" ;;  # bildirimini kendi gönderir (hangi adım durdu)
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
   sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
   yanki) exec python3 "$TOOLS/yanki.py" "$@" ;;

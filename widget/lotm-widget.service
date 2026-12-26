@@ -1,0 +1,15 @@
+# Telefondaki widget'ın köprüsü (widget_kopru.py). Kurulum: Scripts/widget/kur.sh
+[Unit]
+Description=LotM widget koprusu
+
+[Service]
+WorkingDirectory=%Y
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env python3 -B ../widget_kopru.py
+Restart=on-failure
+RestartSec=5
+# Köprü yeniden başlayınca tmux'taki koşular (hat, incele) ölmesin.
+KillMode=process
+
+[Install]
+WantedBy=default.target

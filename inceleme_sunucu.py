@@ -25,6 +25,12 @@ satirindaki gibi uygular ('sonra.py N --kararlar'; ses_ayari dosyasinda
 sekmede acar. Kuyruk bittiyse sunucu kapanir (sekme kapatilmaya calisilir;
 tarayici izin vermezse "bitti" yazar). Isaretsiz madde varsa once sorulur.
 
+Şablon önerileri (27 Ara): bir bölümün kararları uygulanınca, sonraki bölüme
+geçmeden 'sablon N oneriler' çalışır ve önerileri aynı sekmede açılır; A onları
+da uygular ('sablon.py N --kararlar'). Öneri yoksa doğrudan sonraki bölüme
+geçilir. Önerileri yarım kalan bölüm 'incele N' ile önerilerden sürer.
+--sablonsuz bu aşamayı atlar.
+
 Kuyruk: tek numara verilince o bolum + ondan sonraki, incelemesi hazir
 (5_inceleme.md var) ve kararlari henuz islenmemis (5_kararlar.json yok ya da
 inceleme ondan yeni) bolumler. Aralik/liste verilince yalniz onlar; islenmis
@@ -73,6 +79,7 @@ BETIKLER = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETIKLER))
 sys.path.insert(0, str(BETIKLER / "harita"))
 
+import bosta  # noqa: E402
 from karar_yazimi import inceleme_kilidi, otomatik_gunluk  # noqa: E402
 import sonra as S  # noqa: E402
 
@@ -317,16 +324,47 @@ class Kip:
         return p.returncode == 0, cikti
 
 
+def sablon_hazirla(no: int) -> tuple[bool, str]:
+    """(bölümün karar bekleyen şablon önerisi var mı, hata notu).
+
+    Gerekirse 'sablon.py N oneriler' çalıştırır. İşaretli ya da kararlardan
+    sonra kurulmuş oneriler.md yeniden kurulmaz: elle düzenlenen ✓ kaybolmasın."""
+    kip = Kip("sablon")
+    yol = kip.yol(no)
+    islendi = S.RAPOR / f"Ch_{no}" / S.KARARLAR_ISLENDI
+    if not (yol.parent / "sohbet.md").is_file() or not islendi.is_file() or kip.islenmis(no):
+        return False, ""
+    import sablon_oneri as O
+    try:
+        maddeler_ = O.maddeleri_oku(yol.read_text(encoding="utf-8")) if yol.is_file() else []
+        if not yol.is_file() or (not any(m["kabul"] or m["ret"] for m in maddeler_)
+                                 and yol.stat().st_mtime_ns < islendi.stat().st_mtime_ns):
+            p = subprocess.run([sys.executable, str(BETIKLER / kip.betik), str(no), "oneriler", "--yeniden"],
+                               capture_output=True, text=True, cwd=BETIKLER, timeout=600)
+            if p.returncode:
+                return False, f"şablon önerileri hazırlanamadı: {(p.stderr or p.stdout).strip()[-400:]}"
+            maddeler_ = O.maddeleri_oku(yol.read_text(encoding="utf-8"))
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return False, f"şablon önerileri hazırlanamadı: {type(e).__name__}: {e}"
+    return any(m["sinif"] != "BILGI" for m in maddeler_), ""
+
+
 class Oturum:
     """Sunucunun o an gosterdigi bolum ve kuyrugun geri kalani. Baglam
-    (hizalama) bir sonraki bolum icin arka planda onceden kurulur."""
+    (hizalama) bir sonraki bolum icin arka planda onceden kurulur.
+    sablonlu: her bolumun kararlarindan sonra sablon onerileri de acilir."""
 
-    def __init__(self, kip: Kip | None, kuyruk: list, yol: Path | None = None):
+    sablonlu = False
+
+    def __init__(self, kip: Kip | None, kuyruk: list, yol: Path | None = None, sablonlu: bool = False):
         self.kip, self.kuyruk = kip, list(kuyruk)
+        self.ana_kip, self.sablonlu = kip, sablonlu
         self.no = self.kuyruk.pop(0) if self.kuyruk else None
         self.yol = yol or (kip.yol(self.no) if kip and self.no is not None else None)
         self._baglam, self._baglam_kilit = {}, threading.Lock()
         self.bitti, self.uygulananlar = False, []
+        if sablonlu and self.no is not None and kip.islenmis(self.no):
+            self.sablona_gec(self.no)  # yarım kalan öneriler
         self.baglam = self.baglam_al(self.no if isinstance(self.no, int) else None)
         self.onden_kur()
 
@@ -343,11 +381,48 @@ class Oturum:
             sonraki = self.kuyruk[0]
             threading.Thread(target=self.baglam_al, args=(sonraki,), daemon=True).start()
 
+    def sablon_sirada(self) -> bool:
+        """Uygula'dan sonra bu bölümün şablon önerilerine mi bakılacak?"""
+        return (self.sablonlu and self.kip is self.ana_kip and self.no is not None
+                and (Kip("sablon").yol(self.no).parent / "sohbet.md").is_file())
+
+    def sablona_gec(self, no: int) -> bool:
+        """Aynı bölümün şablon önerilerini aç. Öneri yoksa False."""
+        var, hata = sablon_hazirla(no)
+        if hata:
+            self.uygulananlar.append(f"{no}: {hata}")
+            print(f"  UYARI {no}: {hata}", flush=True)
+        if not var:
+            return False
+        self.no, self.kip = no, Kip("sablon")
+        self.yol = self.kip.yol(no)
+        return True
+
+    def baglam_yenile(self, no: int) -> None:
+        """Kararlar bölüm metnini değiştirdi: TR ve hizalama yeniden okunur."""
+        with self._baglam_kilit:
+            self._baglam.pop(no, None)
+        try:
+            from gruplar import gruplar
+            gruplar.cache_clear()
+        except ImportError:
+            pass
+        self.baglam = self.baglam_al(no)
+
     def ilerle(self) -> bool:
+        if self.sablon_sirada() and self.sablona_gec(self.no):
+            self.baglam_yenile(self.no)
+            return True
+        self.kip = self.ana_kip
         while self.kuyruk:
             no = self.kuyruk.pop(0)
-            if self.kip.yol(no).exists() and not self.kip.islenmis(no):
-                self.no, self.yol = no, self.kip.yol(no)
+            if not self.kip.yol(no).exists():
+                continue
+            if self.kip.islenmis(no):
+                acildi = self.sablonlu and self.sablona_gec(no)
+            else:
+                self.no, self.yol, acildi = no, self.kip.yol(no), True
+            if acildi:
                 self.baglam = self.baglam_al(no if isinstance(no, int) else None)
                 self.onden_kur()
                 return True
@@ -462,6 +537,8 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None, uzak: dict | None
             return {"dosya": str(yol), "surum": surum(ham),
                     "maddeler": ms, "toplu_var": toplu_var, "toplu": toplu,
                     "bolum": oturum.no, "kuyruk": list(oturum.kuyruk), "isaretsiz": isaretsiz(metin),
+                    "asama": "sablon" if oturum.kip is not None and oturum.kip.ad == "sablon" else "",
+                    "sablon_sirada": oturum.sablon_sirada(),
                     "uygulanabilir": oturum.kip is not None and oturum.no is not None,
                     "uygulananlar": list(oturum.uygulananlar)}
 
@@ -484,7 +561,9 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None, uzak: dict | None
                     k.encode(), uzak["jeton"].encode()):
                 self.send_response(303)
                 self.send_header("Location", "/")
-                self.send_header("Set-Cookie", f"{CEREZ}={uzak['jeton']}; HttpOnly; SameSite=Strict; "
+                # Lax: widget köprüsü (ts.net) buraya yönlendirir; Strict çerez o zincirde gönderilmez, "/" 403 verirdi.
+                # Yazma istekleri ayrıca Origin denetiminden geçer.
+                self.send_header("Set-Cookie", f"{CEREZ}={uzak['jeton']}; HttpOnly; SameSite=Lax; "
                                                f"Path=/; Max-Age=2592000")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -499,6 +578,8 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None, uzak: dict | None
             yol = urlsplit(self.path).path
             if yol == "/":
                 self.gonder(200, SAYFA.encode("utf-8"), "text/html; charset=utf-8")
+            elif yol == "/api/acik":  # sayfa açık: bosta.py süreyi yeniler
+                self.gonder(200, b"", "text/plain")
             elif yol == "/api/maddeler":
                 with KILIT:
                     veri = self.durum()
@@ -565,6 +646,8 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None, uzak: dict | None
                 self.guncel_dosya(veri)
                 no = oturum.no
                 no_ad = f"{no}. bölüm" if isinstance(no, int) else str(no)
+                if oturum.kip.ad == "sablon":
+                    no_ad += " şablon önerileri"
                 tamam, cikti = oturum.kip.uygula(no)
                 if not tamam:
                     return self.json_gonder({"hata": f"{no_ad} uygulanamadı: {cikti}"}, 500)
@@ -619,6 +702,8 @@ textarea{width:100%;min-height:90px;font:inherit;background:var(--bg);color:var(
 .liste span{font-size:12px;padding:2px 6px;border-radius:4px;border:1px solid var(--cizgi);cursor:pointer}
 .liste .k{background:var(--kabul);color:#fff}.liste .r{background:var(--ret);color:#fff}.liste .su{outline:2px solid var(--vurgu)}
 .uyari{color:var(--ret)}
+#hata{flex-basis:100%;margin:0}#hata:empty{display:none}
+button:disabled{opacity:.4;cursor:default}
 .liste .u{border-style:dashed}.liste .u.o{border-color:var(--vurgu)}.liste .u.g{background:var(--ret);color:#fff}
 .rozet{font-size:13px;color:var(--vurgu);cursor:pointer;text-decoration:underline dotted}
 .onrozet{display:inline-block;margin:0 0 10px;padding:3px 10px;border-radius:6px;border:1px dashed var(--vurgu);color:var(--vurgu);font-size:14px}
@@ -641,13 +726,13 @@ background:var(--bg);border-top:1px solid var(--cizgi);z-index:2}
 <select id="durumSuzgec"><option value="">Tüm durumlar</option><option value="bekleyen">Ön işaretli: onay bekleyen</option><option value="on">Ön işaretli: hepsi</option><option value="bos">İşaretsiz</option></select>
 <span id="sayac"></span><span id="uygRozet" class="rozet" hidden></span><div class="ilerleme"><div id="cubuk" style="width:0"></div></div>
 <label id="topluK" hidden><input type="checkbox" id="toplu"> 4. katmanda işaretsizlerin hepsi: ret</label>
-<button id="uygula" hidden title="Shift+A">Uygula ve sonraki bölüm (A)</button><span id="kuyruk"></span></header>
+<button id="uygula" hidden title="Shift+A">Uygula ve sonraki bölüm (A)</button><span id="kuyruk"></span><p id="hata" class="uyari" role="status"></p></header>
 <main><div id="kart" class="kart">Yükleniyor…</div><div class="liste" id="liste"></div>
 <p class="tuslar">k kabul · r ret (ön işaretli maddede k/r kararı onaylar ve geçer; ters tuş kararı değiştirir) · Boşluk ön işareti onayla, sonraki · h hep · e ✓ satırını düzenle (Ctrl+Enter kaydet, Esc vazgeç) · → / ← sonraki / önceki ·
-n sıradaki işaretsiz · u geri al · g uygulanmış düzeltmeyi geri alınacak diye işaretle · A (Shift+a) kararları uygula ve sıradaki bölümü aç. Her tuş dosyaya hemen yazılır.</p>
-<p id="sonuc" class="ek"></p><p id="hata" class="uyari"></p></main>
+n sıradaki işaretsiz · u geri al · g uygulanmış düzeltmeyi geri alınacak diye işaretle · A (Shift+a) kararları uygula, önce bölümün şablon önerilerini, sonra sıradaki bölümü aç. Her tuş dosyaya hemen yazılır.</p>
+<p id="sonuc" class="ek"></p></main>
 <nav class="dokunmatik" aria-label="Dokunmatik gezinme"><button data-g="geri">‹ Önceki</button>
-<button data-g="onay" title="Boşluk">Onayla</button><button data-g="bos" title="n">İşaretsiz</button>
+<button data-g="onay">Onayla</button><button data-g="bos" title="n">İşaretsiz</button>
 <button data-g="geriAl" title="u">Geri al</button><button data-g="ileri">Sonraki ›</button></nav>
 <script>
 let veri=null, sirali=[], sira=0, listeDisi=null, gecmis=[], duzenle=false, isleniyor=false, uyguluyor=false;
@@ -708,7 +793,7 @@ function kur(k){
  s.innerHTML='<option value="">Hepsi</option>'+katmanlar.map(k=>`<option ${k===eski?"selected":""}>${esc(k)}</option>`).join("");
  $("baslik").textContent=veri.dosya.split("/").slice(-2).join("/");
  $("uygula").hidden=!veri.uygulanabilir;
- $("uygula").textContent=veri.kuyruk&&veri.kuyruk.length?`Uygula ve ${veri.kuyruk[0]}. bölüme geç (A)`:"Uygula ve bitir (A)";
+ $("uygula").textContent=veri.sablon_sirada?"Uygula ve şablon önerilerine geç (A)":veri.kuyruk&&veri.kuyruk.length?`Uygula ve ${veri.kuyruk[0]}. bölüme geç (A)`:"Uygula ve bitir (A)";
  $("kuyruk").textContent=veri.kuyruk&&veri.kuyruk.length?`sırada: ${veri.kuyruk.join(", ")}`:"";
  $("topluK").hidden=!veri.toplu_var; $("toplu").checked=veri.toplu;
  const g=gorunen().filter(karar), bitti=g.filter(m=>(m.kabul||m.ret)&&!bekleyen(m)).length;  // onay bekleyen on-isaret bitmis sayilmaz
@@ -739,8 +824,23 @@ function satirOnerileri(m){
  return `<section class="satir-onerileri" aria-labelledby="satir-onerileri-baslik">
   <h2 id="satir-onerileri-baslik">Metni çakışan öneriler (${oneriler.length})</h2>${oneriler.join("")}</section>`;
 }
+// Alttaki orta düğme ne yapacaksa onu yazar.
+function onayYazisi(m){
+ if(!m||!karar(m)) return "Devam";
+ if(!m.kabul&&!m.ret) return "Kabul et";
+ return bekleyen(m)?(m.ret?"Reddi onayla":"Kabulü onayla"):"Devam";
+}
+function altDugmeler(g,m){
+ const d=ad=>document.querySelector(`[data-g="${ad}"]`);
+ d("onay").textContent=onayYazisi(m);
+ d("onay").disabled=duzenle||!m;
+ d("geri").disabled=duzenle||(listeDisi===null&&sira<=0);
+ d("ileri").disabled=duzenle||(listeDisi===null&&sira>=g.length-1);
+ d("bos").disabled=d("geriAl").disabled=duzenle;  // düzenleme Kaydet ya da Vazgeç ile biter
+}
 function goster(){
  const g=gorunen(), m=secili(g);
+ altDugmeler(g,m);
  $("liste").innerHTML=g.map((x,i)=>{
   const bt=x.bolum!=null?`Ch_${x.bolum} ¶${x.p}`:`¶${x.p}`;
   const secim=x===m?"su":"";
@@ -768,9 +868,9 @@ function goster(){
  ${duzenle?`<textarea id="duz">${esc(m.yeni)}</textarea><div class="kutular"><button data-d="kaydet">Kaydet (Ctrl+Enter)</button><button data-d="vazgec">Vazgeç (Esc)</button></div>`:`<div class="satir sy"><span class="etiket">✓</span>${parcalar(m.fark_yeni)}</div>`}
  <div class="neden">${esc(m.neden)}</div>${m.ekler.filter(e=>!e.startsWith("Ön:")||!m.on).map(e=>`<div class="ek">${esc(e)}</div>`).join("")}
  ${satirOnerileri(m)}
- <div class="kutular"><button class="kabul ${m.kabul?"acik":""}" data-a="k">kabul (k)</button>
- <button class="ret ${m.ret?"acik":""}" data-a="r">ret (r)</button><button class="hep ${m.hep?"acik":""}" data-a="h">hep (h)</button>
- <button data-a="e">düzenle (e)</button></div>
+ <div class="kutular"><button class="kabul ${m.kabul?"acik":""}" data-a="k" ${duzenle?"disabled":""}>kabul (k)</button>
+ <button class="ret ${m.ret?"acik":""}" data-a="r" ${duzenle?"disabled":""}>ret (r)</button><button class="hep ${m.hep?"acik":""}" data-a="h" ${duzenle?"disabled":""}>hep (h)</button>
+ <button data-a="e" ${duzenle?"disabled":""}>düzenle (e)</button></div>
  <div class="baglam"><div><strong>TR</strong>\n${tr||"(paragraf bulunamadı)"}</div><div><strong>ZH</strong>\n${esc(m.zh)||"(hizalama yok)"}</div></div>`;
  if(duzenle){const t=$("duz");t.focus();t.setSelectionRange(t.value.length,t.value.length)}
 }
@@ -811,6 +911,7 @@ async function uygula(){
   if(j.hata){$("hata").textContent=j.hata;$("sonuc").textContent="";return}
   $("hata").textContent=""; $("sonuc").textContent=j.sonuc||"";
   if(j.bitti){
+   kapandi=true;
    document.querySelector("main").innerHTML=`<div class="kart"><strong>Bitti.</strong><p>${(j.uygulananlar||[]).map(esc).join("<br>")}</p><p class="tuslar">Sunucu kapandı; bu sekmeyi kapatabilirsiniz.</p></div>`;
    document.querySelector("header").hidden=true; setTimeout(()=>window.close(),1500); return}
   veri=j; sira=0; listeDisi=null; gecmis=[]; duzenle=false; $("suzgec").value=""; $("bolumSuzgec").value=""; kur(); window.scrollTo(0,0);
@@ -831,16 +932,35 @@ function ilgiliAc(k){
  goster();
  window.scrollTo(0,0);
 }
-function sonrakiBos(){const g=gorunen(); listeDisi=null; for(let i=1;i<=g.length;i++){const j=(sira+i)%g.length; if(karar(g[j])&&!g[j].kabul&&!g[j].ret){sira=j;break}} goster()}
+function sonrakiBos(){const g=gorunen(); listeDisi=null; for(let i=1;i<=g.length;i++){const j=(sira+i)%g.length; if(karar(g[j])&&!g[j].kabul&&!g[j].ret){sira=j;goster();return}} goster(); $("hata").textContent="İşaretsiz madde kalmadı."}
 function suzgecDegisti(){sira=0;listeDisi=null;duzenle=false;kur()}
 $("uygRozet").addEventListener("click",()=>{$("suzgec").value="0. Uygulananlar";suzgecDegisti()});
-async function geriAl(){const o=gecmis.pop(); if(o) await gonder(o.yol,o.govde)}
-async function duzenlemeBitir(kaydet){const m=secili();duzenle=false;if(kaydet) await isle(m,{yeni:$("duz").value}); else goster()}
-document.addEventListener("click",e=>{const a=e.target.dataset.a; if(a) eylem(a);
+async function geriAl(){
+ const o=gecmis.at(-1); if(!o){$("hata").textContent="Geri alınacak karar yok.";return}
+ if(await gonder(o.yol,o.govde)){gecmis.pop();ilgiliAc(o.govde.k??`U${o.govde.i}`)}  // geri alınan madde görünsün
+}
+async function duzenlemeBitir(kaydet){
+ const m=secili(); duzenle=false;
+ if(!kaydet) goster();
+ else if(!await isle(m,{yeni:$("duz").value})) duzenle=true;  // kaydedilemedi: yazılan metin ekranda kalır
+}
+async function onayla(){
+ const m=secili(); if(!m) return;
+ if(karar(m)&&!m.kabul&&!m.ret) await eylem("k");
+ else if(bekleyen(m)) await eylem(" ");
+ else gezin(1);
+}
+async function dokun(is){  // kayıt sürerken gelen dokunuş madde atlatmasın; yeni madde baştan görünsün
+ if(isleniyor||uyguluyor||duzenle) return;
+ const onceki=secili()?.k; $("hata").textContent="";
+ await is();
+ if(secili()?.k!==onceki&&matchMedia("(pointer:coarse)").matches) window.scrollTo(0,0);
+}
+document.addEventListener("click",e=>{const a=e.target.dataset.a; if(a) dokun(()=>eylem(a));
  const d=e.target.dataset.d; if(d) duzenlemeBitir(d==="kaydet");
  const gz=e.target.dataset.g;
- if(gz==="geri") gezin(-1); else if(gz==="ileri") gezin(1); else if(gz==="onay") eylem(" ");
- else if(gz==="bos") sonrakiBos(); else if(gz==="geriAl") geriAl();
+ if(gz==="geri") dokun(()=>gezin(-1)); else if(gz==="ileri") dokun(()=>gezin(1)); else if(gz==="onay") dokun(onayla);
+ else if(gz==="bos") dokun(sonrakiBos); else if(gz==="geriAl") dokun(geriAl);
  const k=e.target.dataset.ilgili; if(k!==undefined) ilgiliAc(+k);
  const i=e.target.dataset.i; if(i!==undefined){sira=+i;listeDisi=null;duzenle=false;goster()}});
 $("suzgec").addEventListener("change",suzgecDegisti);
@@ -862,8 +982,29 @@ document.addEventListener("keydown",async e=>{
  else if(t==="u") await geriAl();
  else if(t==="A"){e.preventDefault();uygula()}
 });
+let kapandi=false;
+const ULASILMADI="Sunucuya ulaşılamıyor. Kapandıysa widget'tan ya da terminalden yeniden aç.";
+async function acikBildir(){
+ if(kapandi||document.hidden) return;
+ try{await fetch("/api/acik");if($("hata").textContent===ULASILMADI) $("hata").textContent=""}
+ catch{if(!kapandi&&$("hata")) $("hata").textContent=ULASILMADI}
+}
+setInterval(acikBildir,300000);
+document.addEventListener("visibilitychange",acikBildir);
 al();
 </script></body></html>"""
+
+
+def hazir_bildirimi(oturum, yol: Path, adres: str) -> bool:
+    """Telefona 'sayfa hazır'. Erişim anahtarı gönderilmez: ntfy konusu herkese açık olabilir."""
+    import bildirim
+    ad, sira = yol.name, ""
+    if isinstance(oturum, Oturum) and oturum.no is not None:
+        ad = str(oturum.no) + (" şablon önerileri" if oturum.kip and oturum.kip.ad == "sablon" else "")
+        if oturum.kuyruk:
+            sira = f"Sırada: {', '.join(map(str, oturum.kuyruk))}\n"
+    return bildirim.gonder(f"İnceleme hazır: {ad}", f"{sira}{adres}\nDokununca sayfa açılır.", 3, ("memo",),
+                           tiklama=adres)
 
 
 def main(argv=None) -> int:
@@ -874,6 +1015,8 @@ def main(argv=None) -> int:
     ap.add_argument("--dosya", type=Path, help="başka bir inceleme dosyası (ör. ses_ayari, okuma)")
     ap.add_argument("--bolum", type=int, help="--dosya ile: bağlam için bölüm numarası")
     ap.add_argument("--tek", action="store_true", help="kuyruk yok: yalnız bu bölüm")
+    ap.add_argument("--sablonsuz", action="store_true",
+                    help="bölüm kararlarından sonra şablon önerilerini açma")
     ap.add_argument("--port", type=int, default=None,
                     help=f"varsayılan: boş bir port (telefon kipinde {TELEFON_PORT})")
     ap.add_argument("--acma", action="store_true", help="tarayıcıyı açma")
@@ -882,6 +1025,8 @@ def main(argv=None) -> int:
                               help="telefondan: Tailscale IPv4 adresine bağlan (LOTM_INCELE_TAILSCALE=1)")
     adres_secimi.add_argument("--adres", help="telefondan: yerel ağ ya da Tailscale IPv4 adresi")
     ap.add_argument("--yeni-jeton", action="store_true", help="telefon erişim anahtarını yenile")
+    ap.add_argument("--bosta-kapan", type=bosta.dakika, metavar="DK",
+                    help="bu kadar dakika istek gelmezse kapan (varsayılan: açık kalır)")
     a = ap.parse_args(argv)
     if not a.adres and os.environ.get("LOTM_INCELE_TAILSCALE", "") not in ("", "0"):
         a.tailscale = True
@@ -946,11 +1091,12 @@ def main(argv=None) -> int:
             nolar = S.lotm.bolum_listesi(a.no)
         except ValueError as e:
             ap.error(str(e))
-        kip = Kip("sonra")
+        kip, sablonlu = Kip("sonra"), not a.sablonsuz
         if len(nolar) == 1:
             kuyruk = nolar + ([] if a.tek else kip.hazirlar(nolar[0]))
         else:
-            kuyruk = [n for n in nolar if kip.yol(n).exists() and not kip.islenmis(n)]
+            kuyruk = [n for n in nolar if kip.yol(n).exists()
+                      and (not kip.islenmis(n) or (sablonlu and sablon_hazirla(n)[0]))]
             atlanan = [n for n in nolar if n not in kuyruk]
             if atlanan:
                 print(f"atlandı (inceleme yok ya da kararları işlenmiş): {', '.join(map(str, atlanan))}")
@@ -961,7 +1107,7 @@ def main(argv=None) -> int:
             print(f"YOK: {kip.yol(kuyruk[0])}")
             return 1
         print("bağlam kuruluyor (hizalama)...", flush=True)
-        oturum = Oturum(kip, kuyruk)
+        oturum = Oturum(kip, kuyruk, sablonlu=sablonlu)
         yol = oturum.yol
     else:
         ap.error("bölüm numarası ya da --dosya verin")
@@ -990,22 +1136,23 @@ def main(argv=None) -> int:
         print(f"  telefonda ilk kez: {adres}?k={uzak['jeton']}\n"
               f"  (anahtar 30 gün çerezde kalır; sonra düz adres yeter)", flush=True)
         try:
-            import bildirim
-            ad = ", ".join(map(str, oturum.kuyruk)) if isinstance(oturum, Oturum) and oturum.kuyruk else Path(yol).name
-            bildirim.gonder(f"İnceleme hazır: {ad}", f"{adres}\nDokununca sayfa açılır.", 3, ("memo",),
-                            tiklama=adres)
-        except Exception:  # noqa: BLE001 -- bildirim incelemeyi bozmaz
-            pass
+            hazir_bildirimi(oturum, Path(yol), adres)
+        except Exception as e:  # noqa: BLE001 -- bildirim incelemeyi bozmaz
+            print(f"(bildirim gönderilemedi: {type(e).__name__}: {e})", file=sys.stderr)
     elif not a.acma:
         threading.Timer(0.5, lambda: webbrowser.open(adres)).start()
+    bos = bosta.Bosta(sunucu, a.bosta_kapan * 60) if a.bosta_kapan else None
     try:
         sunucu.serve_forever()
+        if bos:
+            bos.bekle()
     except KeyboardInterrupt:
         print("\nkapandı")
         return 0
     if isinstance(oturum, Oturum) and oturum.uygulananlar:
         print("uygulananlar:\n  " + "\n  ".join(oturum.uygulananlar))
-    print("bitti, sunucu kapandı.")
+    print(f"{a.bosta_kapan:g} dakika istek gelmedi, sunucu kapandı." if bos and bos.kapandi
+          else "bitti, sunucu kapandı.")
     return 0
 
 

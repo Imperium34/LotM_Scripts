@@ -99,3 +99,20 @@ def test_listede_olmayan_komut_bildirmez(sunucu):
     ortam = {"LOTM_NTFY_TOPIC": "x", "LOTM_NTFY_SUNUCU": adres, "LOTM_NTFY_MIN_SURE": "0"}
     assert _calistir("kiyas", "--help", ortam=ortam).returncode == 0
     assert gelenler == []
+
+
+def test_inceleme_hazir_acik_bolumu_soyler_ve_dokununca_acilir(sunucu, monkeypatch, tmp_path):
+    import inceleme_sunucu as I
+    adres, gelenler = sunucu
+    monkeypatch.setenv("LOTM_NTFY_TOPIC", "deneme-konu")
+    monkeypatch.setenv("LOTM_NTFY_SUNUCU", adres)
+    monkeypatch.setattr(I, "Baglam", lambda no: None)
+    sayfa = "http://100.64.0.1:8766/"
+    oturum = I.Oturum(I.Kip("sonra"), [161, 162])
+    assert I.hazir_bildirimi(oturum, oturum.yol, sayfa) is True
+    oturum.kip = I.Kip("sablon")
+    assert I.hazir_bildirimi(oturum, oturum.yol, sayfa) is True
+    assert [g["title"] for g in gelenler] == ["İnceleme hazır: 161", "İnceleme hazır: 161 şablon önerileri"]
+    assert gelenler[0]["click"] == sayfa and "Sırada: 162" in gelenler[0]["message"]
+    assert "?k=" not in json.dumps(gelenler)
+    assert bildirim.gonder("x", "y") is True and "click" not in gelenler[-1]

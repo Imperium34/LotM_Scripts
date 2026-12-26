@@ -232,3 +232,78 @@ def test_on_isaretli_onay_yazilir_ve_geri_alinir():
     assert md3.count("onaylandı") == 1 and "[ ] kabul   [x] ret" in md3
     assert I.madde_yaz(md3, 1, kabul=True, ret=False, hep=False, yeni=None, onay=False) == md
     assert I.madde_yaz(md, 1, kabul=True, ret=False, hep=False, yeni=None) == md  # onay=None dokunmaz
+
+
+def _sablonlu_kok(tmp_path, monkeypatch, nolar, sohbetler):
+    """_kok + şablon sohbetleri; alt süreçler de aynı geçici kökü kullanır."""
+    import sablon as SB
+    import sablon_oneri as O
+    kok, rapor = _kok(tmp_path, nolar)
+    sablon = tmp_path / "sablon"
+    kelimeler = tmp_path / "words.md"
+    kelimeler.write_text("## Period Vocabulary\n\n- **kapı** — door (门)\n", encoding="utf-8")
+    (kok / "Tools/Voice_Maps").mkdir(parents=True)
+    (kok / "Tools/Voice_Maps/Echo_Notes.md").write_text("# Echo\n", encoding="utf-8")
+    for ad, deger in {"LOTM_KOK": kok, "LOTM_SONRA_RAPOR": rapor, "LOTM_SABLON_RAPOR": sablon,
+                      "LOTM_KARARLAR": tmp_path / "kararlar.md", "LOTM_ISTATISTIK": tmp_path / "ist.tsv",
+                      "LOTM_KELIMELER": kelimeler, "LOTM_YEDEK": tmp_path / "yedek"}.items():
+        monkeypatch.setenv(ad, str(deger))
+    monkeypatch.setattr(S, "RAPOR", rapor)
+    monkeypatch.setattr(S, "ISTATISTIK", tmp_path / "ist.tsv")
+    monkeypatch.setattr(S, "BOLUMLER", kok / "Imperium34.github.io" / "_chapters")
+    monkeypatch.setattr(SB, "RAPOR", sablon)
+    monkeypatch.setattr(O, "SONRA", rapor)
+    for no, satir in sohbetler.items():
+        (sablon / f"Ch_{no}").mkdir(parents=True)
+        (sablon / f"Ch_{no}" / "sohbet.md").write_text(
+            f"## F — words.md teklifleri\n```md\n## Period Vocabulary\n{satir}\n```\n", encoding="utf-8")
+    return kelimeler
+
+
+def test_uygula_once_sablon_onerilerini_sonra_sonraki_bolumu_acar(tmp_path, monkeypatch):
+    kelimeler = _sablonlu_kok(tmp_path, monkeypatch, [7, 8], {7: "- **masa** — table (桌子)"})
+    kip = I.Kip("sonra")
+    oturum = I.Oturum(kip, [7, 8], sablonlu=True)
+    isleyici = I.uygulama(oturum)
+    _, d = _istek(isleyici, "/api/maddeler")
+    assert d["bolum"] == 7 and d["asama"] == "" and d["sablon_sirada"]
+
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200, d
+    assert (d["bolum"], d["asama"], d["kuyruk"], d["sablon_sirada"]) == (7, "sablon", [8], False)
+    assert [m["yeni"] for m in d["maddeler"]] == ["- **masa** — table (桌子)"]
+    assert "gıcırdayarak" in oturum.baglam.metin  # kararlardan sonraki metin
+    kod, d = _istek(isleyici, "/api/madde", d, k=1, kabul=True, ret=False, hep=False)
+    assert kod == 200, d
+
+    # Yarıda bırakılan öneriler 'incele 7' ile işaretleri korunarak açılır.
+    surer = I.Oturum(I.Kip("sonra"), [7], sablonlu=True)
+    assert surer.kip.ad == "sablon" and "[x] kabul" in surer.yol.read_text(encoding="utf-8")
+
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200, d
+    assert "- **masa** — table (桌子)" in kelimeler.read_text(encoding="utf-8")
+    assert (d["bolum"], d["asama"], d["sablon_sirada"]) == (8, "", False)  # 8'in sohbeti yok
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200 and d["bitti"] and len(d["uygulananlar"]) == 3
+    assert I.Oturum(I.Kip("sonra"), [7], sablonlu=True).kip.ad == "sonra"
+
+
+def test_sablon_onerisi_yoksa_ya_da_hazirlanamazsa_kuyruk_surer(tmp_path, monkeypatch):
+    _sablonlu_kok(tmp_path, monkeypatch, [7, 8, 9], {7: "", 8: "- **masa** — table (桌子)"})
+    oturum = I.Oturum(I.Kip("sonra"), [7, 8, 9], sablonlu=True)
+    isleyici = I.uygulama(oturum)
+    _, d = _istek(isleyici, "/api/maddeler")
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200 and (d["bolum"], d["asama"]) == (8, "")
+    gercek = I.subprocess.run
+
+    def bozuk(komut, *a, **kw):
+        if "oneriler" in komut:
+            return I.subprocess.CompletedProcess(komut, 1, "", "bozuk sohbet")
+        return gercek(komut, *a, **kw)
+
+    monkeypatch.setattr(I.subprocess, "run", bozuk)
+    kod, d = _istek(isleyici, "/api/uygula", d)
+    assert kod == 200 and (d["bolum"], d["asama"]) == (9, "")
+    assert any("bozuk sohbet" in u for u in d["uygulananlar"])

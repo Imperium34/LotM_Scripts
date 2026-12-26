@@ -365,4 +365,18 @@ window.addEventListener("pagehide", () => {
   etkin?.taslagiSakla();
   konumuKaydet();
 });
+
+// Widget'ın açtığı sunucu boşta kapanır; görünen sayfa onu açık tutar.
+const ULASILMADI = "Sunucuya ulaşılamıyor. Kapandıysa widget'tan ya da terminalden yeniden aç.";
+async function acikBildir() {
+  if (document.hidden) return;
+  try {
+    await fetch("/api/acik");
+    if (durum.textContent === ULASILMADI) durum.textContent = "";
+  } catch {
+    durum.textContent = ULASILMADI;
+  }
+}
+setInterval(acikBildir, 300000);
+document.addEventListener("visibilitychange", acikBildir);
 baslat();

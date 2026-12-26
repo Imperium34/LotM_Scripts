@@ -148,25 +148,25 @@ def test_notlar_kutusuz_ve_f_deki_ad_h_de_sorulmaz():
 
 
 @pytest.mark.parametrize(
-    ("eski", "yeni", "degis", "gecis_aranir"),
+    ("eski", "yeni", "gecis_aranir", "not_var"),
     [
-        ("", " {hariç: 浆洗女工}", True, False),
-        (" {geniş; hariç: 纺纱女工}", " {geniş; haric: 纺纱女工/浆洗女工}", True, False),
-        (" {hariç: 纺纱女工}", " {hariç: 浆洗女工}", True, True),
-        ("", " {geniş; hariç: 浆洗女工}", True, True),
-        ("", " {hariç: 浆洗女工}", False, True),
+        ("- **kadın işçi** — female worker (女工) _90_",
+         "- **kadın işçi** — female worker (女工) _90_ {geniş; hariç: 浆洗女工}", False, False),
+        ("- **kadın işçi** — female worker (女工) _90_",
+         "- **amele kadın** — female worker (女工) _90_", False, True),
+        (None, "- **kadın işçi** — female worker (女工) _90_", True, True),
     ],
 )
-def test_haric_eklemesi_yayimlanmis_metinde_gecis_istemez(
-    tmp_path, monkeypatch, eski, yeni, degis, gecis_aranir
+def test_degistirme_bolumde_gecis_istemez_yeni_satir_ister(
+    tmp_path, monkeypatch, eski, yeni, gecis_aranir, not_var
 ):
-    satir = "- **kadın işçi** — female worker (女工) _90_"
-    kelimeler = "## Period Vocabulary\n\n" + (satir + eski + "\n" if degis else "")
-    teklif = satir + yeni + (" ← DEĞİŞTİRME" if degis else "")
+    kelimeler = "## Period Vocabulary\n\n" + (eski + "\n" if eski else "")
+    teklif = yeni + (" ← DEĞİŞTİRME" if eski else "")
     sohbet = f"## F — words.md teklifleri\n```md\n## Period Vocabulary\n{teklif}\n```\n"
     bolum = "Çamaşırcı kadın kapıyı çaldı."
     md = O.oneriler_kur(118, sohbet, kelimeler, "", bolum=bolum, kuyruk=0)
-    assert ("yayımlanmış 118'da geçmiyor" in md) is gecis_aranir
+    assert ("yayımlanmış 118'da geçmiyor" in md) is not_var
+    assert ("değiştirme yine de uygulanır" in md) is (not_var and not gecis_aranir)
 
     kelime_yolu = tmp_path / "words.md"
     kelime_yolu.write_text(kelimeler, encoding="utf-8")
@@ -180,15 +180,9 @@ def test_haric_eklemesi_yayimlanmis_metinde_gecis_istemez(
     monkeypatch.setattr(O.lotm, "yedek_klasoru", lambda ad: tmp_path / "yedek")
 
     assert O.kararlar(118, tmp_path) == int(gecis_aranir)
-    beklenen = kelimeler if gecis_aranir else "## Period Vocabulary\n\n" + satir + yeni + "\n"
+    beklenen = kelimeler if gecis_aranir else "## Period Vocabulary\n\n" + yeni + "\n"
     assert kelime_yolu.read_text(encoding="utf-8") == beklenen
     assert (tmp_path / O.ISARET).exists() is not gecis_aranir
-
-
-def test_haric_etiketi_karsilik_veya_anahtar_degisimini_muaf_tutmaz():
-    eski = "- **kadın işçi** — female worker (女工) _90_"
-    for yeni in (eski.replace("kadın işçi", "amele"), eski.replace("女工", "女工/工人")):
-        assert not O._haric_eklemesi(eski, yeni + " {hariç: 浆洗女工}")
 
 
 def test_yeniden_kurulan_oneriler_ayni_kararlari_tasir(tmp_path, monkeypatch, capsys):

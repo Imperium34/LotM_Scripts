@@ -19,9 +19,10 @@ Maddeler (inceleme_sunucu'nun ### K<n> bicimi; ¶ alani '-'):
 
 Hicbiri bolum yayimlanip 'sonra N --kararlar' islenmeden yazilmaz (21 Kas,
 kullanici: sablonda ya da ceviride degisen karsilik iki dosyada duzeltilmesin).
-EKLE/DEGISTIR/AD satirinin Turkcesi de yayimlanmis metinde aranir; yoksa madde
-uygulanmaz ve ✓ bir kez, oneriler.md'de duzeltilir. Yalnizca {hariç: ...}
-listesini genisleten DEGISTIR maddelerinde Turkce gecis aranmaz. oneriler.md kurulurken
+EKLE/AD satirinin Turkcesi de yayimlanmis metinde aranir; yoksa madde uygulanmaz
+ve ✓ bir kez, oneriler.md'de duzeltilir. DEGISTIR var olan bir satiri duzeltir:
+karsiligi bolumde gecmese de uygulanir (27 Ara, kullanici); Turkcesi degisiyor ve
+bolumde gecmiyorsa yalniz bir 'Dikkat' satiri yazilir. oneriler.md kurulurken
 sablonun bugunku A karsiligi farkliysa 'Dikkat: sablonda simdi' yazilir.
     Notlar    kod blogu disindaki notlar (celiski, kusur raporu): kutusuz liste,
               madde degil (23 Kas). sozluk.yml'yi anan notlar ayri listede.
@@ -274,8 +275,11 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
         sk = sablon_karsiligi(satir, sablon, zh_tsv)
         if sk and kucuk(sk.rstrip("-")) not in kucuk(kalin(satir)):
             d.append(f"şablonda şimdi: '{sk}'")
-        if bolum and not _haric_eklemesi(eski, satir) and not metinde_mi(satir, bolum):
-            d.append(f"'{kalin(satir)}' yayımlanmış {no}'da geçmiyor: ✓'yi metne göre düzeltin")
+        if bolum and not metinde_mi(satir, bolum):
+            if eski is None:
+                d.append(f"'{kalin(satir)}' yayımlanmış {no}'da geçmiyor: ✓'yi metne göre düzeltin")
+            elif kalin(eski) != kalin(satir):
+                d.append(f"yeni karşılık '{kalin(satir)}' yayımlanmış {no}'da geçmiyor (değiştirme yine de uygulanır)")
         return d
     basliklar = kelime_basliklari(kelimeler)
     yanki_basliklari = Y.basliklar(yanki)
@@ -362,8 +366,8 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
            f"Kaynak: `Reports/sablon/Ch_{no}/sohbet.md`. ✓ satırı düzenlenebilir (e).",
            f"Önizle: `./calistir.sh sablon {no} --kararlar --kuru`.",
            f"Uygula: `./calistir.sh sablon {no} --kararlar` (sayfada A). Hepsi bölüm yayımlanıp "
-           f"`sonra {no} --kararlar` işlendikten sonra yazılır. words.md satırının Türkçesi yayımlanmış "
-           "metinde aranır. Yalnızca `{hariç: ...}` listesi genişletiliyorsa geçiş aranmaz. "
+           f"`sonra {no} --kararlar` işlendikten sonra yazılır. Yeni words.md satırının Türkçesi "
+           "yayımlanmış metinde aranır, var olan satırı değiştirirken aranmaz. "
            "Yankı girişi için Donmuş dizelerden birinin geçmesi yeterli. Şablonda ya da "
            "bölümde bir karşılığı değiştirdiyseniz ✓'yi burada bir kez düzeltin (e).", ""]
     for ad, bl in katmanlar:
@@ -383,22 +387,6 @@ def oneriler_kur(no: int, sohbet: str, kelimeler: str, yanki: str,
 
 def kucuk(s: str) -> str:
     return s.replace("İ", "i").replace("I", "ı").lower().replace("’", "'")
-
-
-def _haric_eklemesi(eski: str | None, yeni: str) -> bool:
-    """Mevcut words.md satırında yalnızca hariç listesini genişleten değişiklik."""
-    if not eski or not kalin(eski):
-        return False
-    try:
-        eski_metin, eski_genis, eski_haric = lotm.denetim_etiketi(eski)
-        yeni_metin, yeni_genis, yeni_haric = lotm.denetim_etiketi(yeni)
-    except ValueError:
-        return False
-    return (
-        eski_metin == yeni_metin
-        and eski_genis == yeni_genis
-        and set(eski_haric) < set(yeni_haric)
-    )
 
 
 def metinde_mi(satir: str, bolum: str) -> bool:
@@ -552,11 +540,7 @@ def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
             sorunlar.append(f"K{m['k']}: önce {no}. bölümün sonra kararlarını işleyin")
             say["bekliyor"] += 1
             continue
-        if (
-            m["sinif"] in ("EKLE", "AD", "DEGISTIR")
-            and not (m["sinif"] == "DEGISTIR" and _haric_eklemesi(m["eski"], m["yeni"]))
-            and not metinde_mi(m["yeni"], bolum)
-        ):
+        if m["sinif"] in ("EKLE", "AD") and not metinde_mi(m["yeni"], bolum):
             sorunlar.append(f"K{m['k']}: '{kalin(m['yeni'])}' yayımlanmış {no}'da geçmiyor (✓'yi düzeltin)")
             say["uygulanamadı"] += 1
             continue

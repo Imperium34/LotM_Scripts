@@ -1,3 +1,4 @@
+import errno
 import io
 import json
 import stat
@@ -31,6 +32,28 @@ def test_dinleme_adresi(monkeypatch, tmp_path, secenekler, beklenen, tailscale):
     monkeypatch.setattr(T, "OkurSunucusu", sunucu)
     with pytest.raises(KeyboardInterrupt):
         T.main()
+
+
+@pytest.mark.parametrize(("secenekler", "portlar"), [
+    (["--adres", "192.168.1.22"], [8765, 0]),
+    (["--adres", "192.168.1.22", "--port", "8765"], [8765]),
+    ([], [8765]),
+])
+def test_dolu_port_yalniz_telefon_kipinde_bos_porta_gecer(monkeypatch, tmp_path, secenekler, portlar):
+    monkeypatch.setenv("LOTM_TELEFON_JETON", str(tmp_path / "jeton"))
+    denenen = []
+
+    def sunucu(adres, klasor, jeton=None):
+        denenen.append(adres[1])
+        if adres[1] == 0:
+            raise KeyboardInterrupt
+        raise OSError(errno.EADDRINUSE, "Address already in use")
+
+    monkeypatch.setattr("sys.argv", ["telefon_okur.py", *secenekler])
+    monkeypatch.setattr(T, "OkurSunucusu", sunucu)
+    with pytest.raises(KeyboardInterrupt if portlar[-1] == 0 else SystemExit):
+        T.main()
+    assert denenen == portlar
 
 
 def test_tailscale_aginda_olmayan_adres_reddedilir(monkeypatch, capsys):
@@ -190,3 +213,4 @@ def test_jeton_baglantisi_cerez_olur_ve_bolumu_korur(bolum_dosyasi):
     assert durum == 303
     assert b"Location: /\r\n" in baslik
     assert istek("/api/bolumler", cerez=f"lotm_telefon={jeton}")[0] == 200
+    assert istek("/api/acik", cerez=f"lotm_telefon={jeton}")[0] == 200 and istek("/api/acik")[0] == 401

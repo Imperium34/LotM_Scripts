@@ -38,14 +38,18 @@ def konu() -> str:
     return os.environ.get("LOTM_NTFY_TOPIC", "").strip()
 
 
-def gonder(baslik: str, mesaj: str, oncelik: int = 3, etiketler: tuple = ()) -> bool:
-    """ntfy'ye JSON ile yayımlar. Konu yoksa False; hata olursa False (sessiz değil, tek satır)."""
+def gonder(baslik: str, mesaj: str, oncelik: int = 3, etiketler: tuple = (),
+           tiklama: str | None = None) -> bool:
+    """ntfy'ye JSON ile yayımlar. Konu yoksa False; hata olursa False (sessiz değil, tek satır).
+    tiklama: bildirime dokununca açılacak adres."""
     k = konu()
     if not k:
         return False
     sunucu = os.environ.get("LOTM_NTFY_SUNUCU", "https://ntfy.sh").rstrip("/")
-    govde = json.dumps({"topic": k, "title": baslik, "message": mesaj,
-                        "priority": oncelik, "tags": list(etiketler)}).encode("utf-8")
+    veri = {"topic": k, "title": baslik, "message": mesaj, "priority": oncelik, "tags": list(etiketler)}
+    if tiklama:
+        veri["click"] = tiklama
+    govde = json.dumps(veri).encode("utf-8")
     istek = urllib.request.Request(sunucu + "/", data=govde, method="POST",
                                    headers={"Content-Type": "application/json"})
     jeton = os.environ.get("LOTM_NTFY_TOKEN", "").strip()

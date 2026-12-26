@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import ipaddress
 import json
@@ -16,9 +17,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import bosta
 import lotm
 import okundu
 
+PORT = 8765
 VARLIKLAR = Path(__file__).with_name("telefon_okur")
 SAYFALAR = {
     "/": ("index.html", "text/html"),
@@ -257,6 +260,9 @@ class OkurIstegi(BaseHTTPRequestHandler):
             return
         if not self.oturum_var():
             raise OkurHatasi(401, "Erişim koduyla tekrar giriş yap.")
+        if not yazma and yol == "/api/acik":  # sayfa açık: bosta.py süreyi yeniler
+            self.yanit({})
+            return
         if not yazma and yol == "/api/bolumler":
             self.yanit(bolumler(self.server.klasor))
             return
@@ -329,8 +335,11 @@ def main():
                               help="bilgisayarın yerel ağ veya Tailscale IPv4 adresi (varsayılan: 127.0.0.1)")
     adres_secimi.add_argument("--tailscale", action="store_true",
                               help="bilgisayarın Tailscale IPv4 adresini otomatik bul")
-    ap.add_argument("--port", type=int, default=8765, help="port (varsayılan: 8765)")
+    ap.add_argument("--port", type=int, default=None,
+                    help=f"port (varsayılan: {PORT}; telefon kipinde doluysa boş bir port)")
     ap.add_argument("--yeni-jeton", action="store_true", help="telefon erişim anahtarını yenile")
+    ap.add_argument("--bosta-kapan", type=bosta.dakika, metavar="DK",
+                    help="bu kadar dakika istek gelmezse kapan (varsayılan: açık kalır)")
     a = ap.parse_args()
     try:
         ip = ipaddress.IPv4Address(a.adres)
@@ -338,7 +347,7 @@ def main():
             raise ValueError
     except ValueError:
         ap.error("--adres için bilgisayarın yerel ağ veya Tailscale IPv4 adresini gir.")
-    if not 0 <= a.port <= 65535:
+    if a.port is not None and not 0 <= a.port <= 65535:
         ap.error("Geçersiz port.")
     if a.bolum is not None:
         try:
@@ -352,11 +361,16 @@ def main():
             ap.error(str(hata))
     uzak = a.tailscale or a.adres != "127.0.0.1"
     jeton = jeton_al(a.yeni_jeton) if uzak else None
+    port = PORT if a.port is None else a.port
+    ek = {"jeton": jeton} if jeton is not None else {}
     try:
-        if jeton is not None:
-            sunucu = OkurSunucusu((str(ip), a.port), lotm.BOLUMLER_TR, jeton=jeton)
-        else:
-            sunucu = OkurSunucusu((str(ip), a.port), lotm.BOLUMLER_TR)
+        try:
+            sunucu = OkurSunucusu((str(ip), port), lotm.BOLUMLER_TR, **ek)
+        except OSError as hata:
+            if a.port is not None or not uzak or hata.errno != errno.EADDRINUSE:
+                raise
+            print(f"port {port} kullanımda; boş bir port seçiliyor", flush=True)
+            sunucu = OkurSunucusu((str(ip), 0), lotm.BOLUMLER_TR, **ek)
     except OSError as hata:
         ap.error(f"Sunucu açılamadı: {hata}")
     with sunucu:
@@ -369,8 +383,12 @@ def main():
                   f"  (anahtar 30 gün çerezde kalır; sonra düz adres yeter)", flush=True)
         else:
             print(f"Telefon okuru: {adres}\nErişim kodu: {sunucu.kod}", flush=True)
+        bos = bosta.Bosta(sunucu, a.bosta_kapan * 60) if a.bosta_kapan else None
         try:
             sunucu.serve_forever()
+            if bos:
+                bos.bekle()
+                print(f"{a.bosta_kapan:g} dakika istek gelmedi, sunucu kapandı.")
         except KeyboardInterrupt:
             pass
 

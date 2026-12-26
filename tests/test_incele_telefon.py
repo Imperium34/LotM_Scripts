@@ -48,9 +48,11 @@ def test_anahtar_cerez_olur_sonra_duz_adres_acilir(tmp_path):
     kod, bas, _ = _get(h, f"/?k={UZAK['jeton']}")
     assert kod == 303 and bas["Location"] == "/"
     assert bas["Set-Cookie"].startswith(f"{I.CEREZ}={UZAK['jeton']};") and "HttpOnly" in bas["Set-Cookie"]
+    assert "SameSite=Lax" in bas["Set-Cookie"]  # Strict, widget'ın ts.net yönlendirmesinde gönderilmez
     kod, _, icerik = _get(h, "/", cerez=UZAK["jeton"])
     assert kod == 200 and b'data-g="ileri"' in icerik
     assert _get(h, "/api/maddeler", cerez=UZAK["jeton"])[0] == 200
+    assert _get(h, "/api/acik", cerez=UZAK["jeton"])[0] == 200 and _get(h, "/api/acik")[0] == 403
 
 
 def test_yanlis_host_reddedilir(tmp_path):
