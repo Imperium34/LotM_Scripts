@@ -76,19 +76,31 @@ SIRA = {YUKSEK: 3, ORTA: 2, ESNEK: 1, YOK: 0}
 # ------------------------------------------------------------- terim uretimi
 
 
+def _terim_kimligi(anahtar, tur, yol, kategori, seviye):
+    yer = yol or kategori or ""
+    sv = f"S{seviye}" if seviye is not None else ""
+    return (tur, yer, sv, anahtar)
+
+
+def _kimlik_etiketi(kimlik):
+    tur, yer, sv, anahtar = kimlik
+    parca = "|".join(x for x in (tur, yer, sv) if x)
+    return f"{anahtar} [{parca}]" if parca else anahtar
+
+
 def terimleri_topla(sozluk_yolu=None):
     """
     lotm.Terim kayitlarini {anahtar: bilgi} tarama gorunumune cevirir.
 
     Anahtar KANONIK INGILIZCE addir (Terim.anahtar), arama_adi degil.
-    Eskiden anahtar arama_adi[0] idi ama etiketle.py raporu parantez
-    icindeki adla ariyordu; arama_adi verilmis terimler sessizce
-    eslesmiyor, "raporda yok" sayilip hic etiketlenmiyorlardi.
+    Ayni Ingilizce ada sahip farkli tur/kategori/seviye girdileri (orn.
+    Death: Ilahlar vs Naas Toplayici S0) ayri kayit olarak tutulur ve
+    bilgi['terim'] kanonik Ingilizce adi korur.
     """
     sozluk = lotm.sozluk_yukle(sozluk_yolu)
 
-    terimler = {}
-    cakisma = defaultdict(list)
+    aday_kayitlar = []
+    sayim = defaultdict(int)
     for t in sozluk.terimler:
         if t.kategori == "Aşkın Yolları" and not t.mertebe_mi:
             continue  # yalnizca semsiye "X Pathway" adi; icindeki 10
@@ -98,11 +110,10 @@ def terimleri_topla(sozluk_yolu=None):
         adaylar = t.arama_adaylari()
         if not anahtar or not adaylar:
             continue
-        cakisma[anahtar].append(t.yer)
-        if anahtar in terimler:
-            continue          # ilk kayit kalir (eski davranis)
-        terimler[anahtar] = {
-            "tur": "mertebe" if t.mertebe_mi else "girdi",
+        tur = "mertebe" if t.mertebe_mi else "girdi"
+        bilgi = {
+            "terim": anahtar,
+            "tur": tur,
             "yol": t.yol,
             "yol_en": t.yol_en,
             "kategori": t.kategori,
@@ -114,11 +125,26 @@ def terimleri_topla(sozluk_yolu=None):
             "mevcut_bolum": t.bolum_siniri,
             "adaylar": adaylar,
         }
+        kimlik = _terim_kimligi(anahtar, tur, t.yol, t.kategori, t.seviye)
+        aday_kayitlar.append((anahtar, kimlik, t.yer, bilgi))
+        sayim[anahtar] += 1
 
-    for anahtar, yerler in cakisma.items():
+    terimler = {}
+    ayni_kimlik = defaultdict(list)
+    for anahtar, kimlik, yer, bilgi in aday_kayitlar:
+        if sayim[anahtar] == 1:
+            terimler[anahtar] = bilgi
+            continue
+        ayni_kimlik[kimlik].append(yer)
+        etiket = _kimlik_etiketi(kimlik)
+        if etiket in terimler:
+            continue          # ayni tur/yer/seviye/ad icin ilk kayit kalir
+        terimler[etiket] = bilgi
+
+    for kimlik, yerler in ayni_kimlik.items():
         if len(yerler) > 1:
-            print(f"  uyari: '{anahtar}' birden fazla girdide: "
-                  f"{', '.join(yerler)} -- ilki kullanildi", file=sys.stderr)
+            print(f"  uyari: '{kimlik[3]}' birden fazla girdide "
+                  f"({', '.join(yerler)}) -- ilki kullanildi", file=sys.stderr)
 
     return terimler
 
@@ -398,7 +424,7 @@ def rapor_yaz(terimler, sonuc, yol):
             guvenilir,
             str(bilgi.get("seviye") if bilgi.get("seviye") is not None else ""),
             str(bilgi.get("yol") or bilgi.get("kategori") or ""),
-            t,
+            bilgi.get("terim", t),
             str(s["eslesen"] or ""),
             sayi_ya_da_bos(bilgi.get("mevcut_bolum")),
             (s["baglam"] or "")[:200],

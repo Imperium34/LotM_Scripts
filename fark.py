@@ -32,10 +32,20 @@ Başarılı karşılaştırmanın çıkışı 0'dır, yeni bulgular çıkışı 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
 from lotm import atomik_yaz
+
+_ESKI_SAYIM_RE = re.compile(r"×(\d+)\s*$")
+
+
+def _eski_sayim(anahtar: str, gorunum: str) -> int | None:
+    if not anahtar.startswith("eski\t"):
+        return None
+    m = _ESKI_SAYIM_RE.search(gorunum)
+    return int(m.group(1)) if m else None
 
 
 def oku(yol: Path) -> dict:
@@ -53,9 +63,20 @@ def oku(yol: Path) -> dict:
 
 def karsilastir(onceki: dict, simdiki: dict) -> tuple:
     """(yeni, giden) -- her biri [(anahtar, gorunum)], anahtara gore sirali."""
-    yeni = sorted((a, g) for a, g in simdiki.items() if a not in onceki)
-    giden = sorted((a, g) for a, g in onceki.items() if a not in simdiki)
-    return yeni, giden
+    yeni = [(a, g) for a, g in simdiki.items() if a not in onceki]
+    giden = [(a, g) for a, g in onceki.items() if a not in simdiki]
+    for a, g in simdiki.items():
+        if a not in onceki:
+            continue
+        yeni_n = _eski_sayim(a, g)
+        eski_n = _eski_sayim(a, onceki[a])
+        if yeni_n is None or eski_n is None or yeni_n == eski_n:
+            continue
+        if yeni_n > eski_n:
+            yeni.append((a, f"{g} (önce ×{eski_n})"))
+        else:
+            giden.append((a, f"{onceki[a]} (şimdi ×{yeni_n})"))
+    return sorted(yeni), sorted(giden)
 
 
 def yaz(ad: str, onceki, simdiki: dict, ust: int = 30) -> None:

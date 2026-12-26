@@ -309,3 +309,44 @@ def test_degisiklikler_gercek_alan_farkini_gosterir(tmp_path, monkeypatch, capsy
     _etiketle_calistir(sozluk, rapor, monkeypatch)
     ikinci = capsys.readouterr().out
     assert "--- DEGISIKLIKLER (0) ---" in ikinci and "metinde " not in ikinci
+
+
+def test_kapi_ve_etiketle_ayni_ingilizce_adli_farkli_girdileri_ayirir(tmp_path, monkeypatch):
+    import kapi_denetle as K
+    import yaml
+
+    sozluk = tmp_path / "sozluk.yml"
+    sozluk.write_text("""\
+- terim: Ölüm
+  ingilizce: Death
+  kategori: İlahlar ve Ulu Eskiler
+- terim: Naaş Toplayıcı Yolu
+  kategori: Aşkın Yolları
+  mertebeler:
+    - seviye: 0
+      isim: Ölüm (Death)
+      bolum_siniri: 500
+- terim: Baska Kategori
+  ingilizce: Death
+  kategori: Bilinmeyen Kategori
+""", encoding="utf-8")
+
+    terimler = K.terimleri_topla(sozluk)
+    death_kayitlari = [v for v in terimler.values() if v.get("terim") == "Death"]
+    assert len(death_kayitlari) == 3
+
+    rapor = tmp_path / "rapor.tsv"
+    _rapor_yaz(rapor, [
+        "yuksek\t12\t12\tevet\t\tİlahlar ve Ulu Eskiler\tDeath\tDeath\t\t...",
+        "orta\t450\t450\tevet\t0\tNaaş Toplayıcı Yolu\tDeath\tDeath\t500\t...",
+    ])
+
+    _etiketle_calistir(sozluk, rapor, monkeypatch)
+    veri = yaml.safe_load(sozluk.read_text(encoding="utf-8"))
+    assert veri[0]["ilk_gecis"] == 12
+    assert veri[0]["kaynak"] == "metin"
+    assert veri[1]["mertebeler"][0]["ilk_gecis"] == 450
+    assert veri[1]["mertebeler"][0]["metinde"] is True
+    # Belirsiz eslesmede baska girdinin verisi odunc alinmaz
+    assert "ilk_gecis" not in veri[2]
+    assert veri[2]["kaynak"] == "bilinmiyor"

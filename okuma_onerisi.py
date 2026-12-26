@@ -15,27 +15,12 @@ BIRLESTIR_EKI = "lotm_birlestirme_okuma_onerisi.md"
 HUKUM = re.compile(r"(?m)^[\s*#>\-]*(O\d+)[\s*]*[—–:-]+[\s*]*(UYGUN|ORTAK|AYKIRI|bu partide değil)", re.I)
 
 
-def _gerekce_ayir(metin: str) -> str:
-    """Kalın başlıklı (Codex) çıktıda ✓ tek satırdır, hemen altındaki satır gerekçedir ama
-    etiketi yok ya da '**Gerekçe.**' gibidir; okuma.py onu önerinin devamı sayar."""
-    if not re.search(r"(?m)^[ >#-]*\*\*¶\d", metin):
-        return metin
-    out, onceki = [], ""
-    for s in metin.splitlines():
-        t = s.strip(" >")
-        if re.match(r"(?:[-*+] )?\*{0,2}✓", onceki) and t and not re.match(r"(?:[-*+] )?\*{0,2}[✗✓¶#]", t):
-            s = "Gerekçe: " + re.sub(r"^(?:[-+] )?\**Gerekçe\b[.:\s*—–-]*", "", t)
-        out.append(s)
-        onceki = t
-    return "\n".join(out)
-
-
 def oneriler(okuma_dosyalari: list, bolum_metni: str, no: int) -> list:
     """Okuma çıktılarındaki uygulanabilir öneriler; iki okuyucunun aynı önerisi bir kez."""
     import okuma
     out, gorulen = [], {}
     for yol in okuma_dosyalari:
-        for b in okuma.okuma_ayristir(_gerekce_ayir(yol.read_text(encoding="utf-8")), bolum_metni, no)[0]:
+        for b in okuma.okuma_ayristir(yol.read_text(encoding="utf-8"), bolum_metni, no)[0]:
             anahtar = (b["eski"], b["yeni"])
             if anahtar in gorulen:
                 continue

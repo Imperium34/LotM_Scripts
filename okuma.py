@@ -220,7 +220,9 @@ KOD_DESEN = re.compile(r"\b(1\.(?:\d+(?:\([ivx]+\)|[ivx]+)?|M(?:\.\d+)?))\b")
 MALIYET_DESEN = re.compile(r"(?:\([a-d]\)\s*·?\s*)+")
 SATIR_X = re.compile(r"^(?:[-*+]\s+)?\*{0,2}✗\*{0,2}\s*(.*)$")
 SATIR_V = re.compile(r"^(?:[-*+]\s+)?\*{0,2}✓\*{0,2}\s*(.*)$")
-SATIR_NOT = re.compile(r"^(?:[-*+]\s+)?\*{0,2}(?:Not|Gerekçe)\*{0,2}\s*(?::|—|–|-)\s*(.*)$")
+SATIR_NOT = re.compile(
+    r"^(?:[-*+]\s+)?\*{0,2}(?:Not|Gerekçe)\*{0,2}\s*(?::|—|–|-|\.)\*{0,2}\s*(.*)$"
+)
 
 
 def metinde_bul(bolum_metni: str, aranan: str) -> tuple[str, int]:
@@ -295,6 +297,7 @@ def okuma_ayristir(cikti: str, bolum_metni: str, no: int, motor: str | None = No
     Birlestirme modeli olmadan deterministik ayristirma.
     """
     govde = _bulgular_bolumu(cikti)
+    kalin_mi = bool(re.search(r"(?m)^[ >#-]*\*\*¶\d", govde))
     satirlar = govde.splitlines()
     bloklar_metin = S.tr_bloklari(bolum_metni)
     bloklar = []
@@ -346,7 +349,11 @@ def okuma_ayristir(cikti: str, bolum_metni: str, no: int, motor: str | None = No
             elif alan == "eski" and aktif is not None:
                 aktif["eski"].append(t)
             elif alan == "yeni" and aktif is not None:
-                aktif["yeni"].append(t)
+                if kalin_mi and any(aktif["yeni"]):
+                    aktif["not"].append(t)
+                    alan = "not"
+                else:
+                    aktif["yeni"].append(t)
             elif alan == "not":
                 (aktif["not"] if aktif is not None else blok_not).append(t)
             else:

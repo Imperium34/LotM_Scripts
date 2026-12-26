@@ -239,6 +239,41 @@ Gerekçe — Bağlamdan çıkmıyor.
     assert len(sadakat) == 1 and sadakat[0]["gerekce"] == "Bağlamdan çıkmıyor."
 
 
+def test_okuma_ayristir_codex_gerekce_ve_not_ayrilir():
+    bolum = (
+        "---\ntitle: t\n---\n\n"
+        "Birinci cümlede saat çıkarıp saate baktı.\n\n"
+        "İkinci cümlede boş konuştu.\n\n"
+        "Üçüncü cümlede eski kalıp vardı.\n"
+    )
+    cikti = """## 2. Bulgular
+
+**¶1 · 1.6 · (c) · tekrar**
+✗ Birinci cümlede saat çıkarıp saate baktı.
+✓ Birinci cümlede saat çıkarıp baktı.
+Aynı sözcük yan yana tekrarlanıyor.
+
+**¶2 · 1.7(ii) · (c) · konuştu**
+✗ İkinci cümlede boş konuştu.
+✓ İkinci cümlede konuştu.
+**Gerekçe.** Gereksiz niteleyici.
+
+**¶3 · 1.9 · (d) · boş ✓ satırı**
+✗ Üçüncü cümlede eski kalıp vardı.
+✓
+Üçüncü cümlede yeni kalıp vardı.
+"""
+    bulgular, sadakat, bilgi = O.okuma_ayristir(cikti, bolum, no=9)
+    assert not sadakat and not bilgi
+    assert [b["yeni"] for b in bulgular] == [
+        "Birinci cümlede saat çıkarıp baktı.",
+        "İkinci cümlede konuştu.",
+        "Üçüncü cümlede yeni kalıp vardı.",
+    ]
+    assert bulgular[0]["neden"] == "Aynı sözcük yan yana tekrarlanıyor."
+    assert bulgular[1]["neden"] == "Gereksiz niteleyici."
+
+
 def test_cift_okuma_birlestir():
     b1 = [
         {"bolum": 5, "p": 1, "sinif": "KARAR", "kaynak": ["okuma"], "kural": "okuma 1.6 tekrar",

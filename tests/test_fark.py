@@ -36,6 +36,22 @@ def test_karsilastirma_anahtara_bakar_gorunume_degil():
     assert [a for a, _ in giden] == ["B10\t0005.md\tx"]
 
 
+def test_karsilastirma_eski_terim_sayim_degisimini_yakalar():
+    onceki = {
+        "eski\tTerim\teski1": "Terim: terk edilmiş 'eski1' metinde ×1",
+        "eski\tTerim\teski2": "Terim: terk edilmiş 'eski2' metinde ×3",
+        "eski\tTerim\teski3": "Terim: terk edilmiş 'eski3' metinde ×2",
+    }
+    simdiki = {
+        "eski\tTerim\teski1": "Terim: terk edilmiş 'eski1' metinde ×2",
+        "eski\tTerim\teski2": "Terim: terk edilmiş 'eski2' metinde ×1",
+        "eski\tTerim\teski3": "Terim: terk edilmiş 'eski3' metinde ×2",
+    }
+    yeni, giden = F.karsilastir(onceki, simdiki)
+    assert yeni == [("eski\tTerim\teski1", "Terim: terk edilmiş 'eski1' metinde ×2 (önce ×1)")]
+    assert giden == [("eski\tTerim\teski2", "Terim: terk edilmiş 'eski2' metinde ×3 (şimdi ×1)")]
+
+
 def _calistir(monkeypatch, *argv):
     monkeypatch.setattr(sys, "argv", ["fark.py", *map(str, argv)])
     return F.main()

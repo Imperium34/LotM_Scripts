@@ -720,22 +720,40 @@ def isleri_kur(kaynak: str, hedef: str, kelimeler: str = "dahil"):
     return _tekillestir(isler), len(tum - taranan)
 
 
+def _sorgu_norm(sorgu: str) -> str:
+    parcalar = [
+        re.sub(r"[\s“”\"'‘’]+", " ", p).strip()
+        for p in sorgu.split("/")
+    ]
+    return "/".join(sorted({p.lower() for p in parcalar if p}))
+
+
 def _tekillestir(isler: list) -> list:
     """
     Ayni Turkce terim hem sozlukte hem words.md'de varsa tabloda iki kez
     cikiyordu ("Asılmış Adam" sozlukten Ingilizceyle, "·Asılmış Adam"
     words.md'den Cinceyle). Terim basina TEK satir kalir: Cince anahtarla
     taranan once gelir (kesin), esitlikte sozluk words.md'ye tercih edilir.
+
+    Ancak ayni Turkce ada sahip iki farkli Cince anahtar (orn. "Yargı" icin
+    审判 ve 审判者) farkli kavramlardir; ikisi de korunur.
     """
 
     def oncelik(is_):
         kaynak, _s, t, *_ = is_
         return (kaynak != "zh", t.kategori.startswith(lotm.KELIME_KATEGORI))
 
+    zh_tr = {lotm.tr_kucult(is_[2].tr) for is_ in isler if is_[0] == "zh"}
     secilen = {}
     for is_ in sorted(isler, key=oncelik):
-        secilen.setdefault(lotm.tr_kucult(is_[2].tr), is_)
-    return [is_ for is_ in isler if secilen[lotm.tr_kucult(is_[2].tr)] is is_]
+        kaynak, sorgu, t, *_ = is_
+        tr_k = lotm.tr_kucult(t.tr)
+        if kaynak != "zh" and tr_k in zh_tr:
+            continue
+        anahtar = (tr_k, _sorgu_norm(sorgu)) if kaynak == "zh" else (tr_k, "")
+        secilen.setdefault(anahtar, is_)
+    tutulan = {id(v) for v in secilen.values()}
+    return [is_ for is_ in isler if id(is_) in tutulan]
 
 
 def fark_kayitlari(kayitlar) -> list:
@@ -748,17 +766,18 @@ def fark_kayitlari(kayitlar) -> list:
     """
     out = []
     for k in kayitlar:
+        sorgu = k.get("sorgu", "")
         for v in k["eslesmeyen"]:
             kaynak = re.sub(r"\s+", " ", v["kaynak_metin"])[:80]
             hedef = re.sub(r"\s+", " ", v["hedef_metin_dar"])[:70]
             out.append((
-                ("eslesmeyen", k["terim"], v["bolum"], kaynak),
-                f"[bölüm {v['bolum']}] {_ad(k)} <- {k['sorgu']}: eşleşmeyen | {hedef}",
+                ("eslesmeyen", k["terim"], sorgu, v["bolum"], kaynak),
+                f"[bölüm {v['bolum']}] {_ad(k)} <- {sorgu}: eşleşmeyen | {hedef}",
             ))
         for eski, n in sorted(k.get("eski_sayim", {}).items()):
             out.append((
-                ("eski", k["terim"], eski),
-                f"{_ad(k)}: terk edilmiş '{eski}' metinde ×{n}",
+                ("eski", k["terim"], sorgu, eski),
+                f"{_ad(k)} <- {sorgu}: terk edilmiş '{eski}' metinde ×{n}",
             ))
     return out
 

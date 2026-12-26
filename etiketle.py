@@ -148,9 +148,28 @@ def fark(once, sonra) -> list:
     return satirlar
 
 
+class Rapor(dict):
+    """terim -> satir (belirsiz degilse) ve (yol, seviye, terim) -> satir."""
+
+    def __init__(self):
+        super().__init__()
+        self.kimlikler = {}
+        self.belirsiz = set()
+
+    def bul(self, eng, yol=None, seviye=None):
+        sv = str(seviye) if seviye is not None else ""
+        if yol is not None:
+            k = self.kimlikler.get((yol, sv, eng))
+            if k is not None:
+                return k
+        if eng in self.belirsiz:
+            return None
+        return self.get(eng)
+
+
 def rapor_oku(yol):
-    """rapor.tsv -> {terim: {"guven":..., "bolum": int|None, "guvenilir": bool}}"""
-    kayit = {}
+    """rapor.tsv -> Rapor ({terim: ...} + (yol, seviye, terim) kimlik haritasi)."""
+    kayit = Rapor()
     with open(yol, "r", encoding="utf-8") as f:
         basliklar = f.readline().rstrip("\n").split("\t")
         ix = {ad: i for i, ad in enumerate(basliklar)}
@@ -160,7 +179,9 @@ def rapor_oku(yol):
                 continue
             terim = p[ix["terim"]]
             bolum = p[ix["bolum"]].strip()
-            kayit[terim] = {
+            yol_deger = p[ix["yol"]].strip() if "yol" in ix else ""
+            seviye = p[ix["seviye"]].strip() if "seviye" in ix else ""
+            veri = {
                 "guven": p[ix["guven"]].strip(),
                 "bolum": int(bolum) if bolum.isdigit() else None,
                 "guvenilir": (
@@ -169,13 +190,19 @@ def rapor_oku(yol):
                     else True
                 ),
             }
+            kayit.kimlikler[(yol_deger, seviye, terim)] = veri
+            if terim in kayit or terim in kayit.belirsiz:
+                kayit.belirsiz.add(terim)
+                kayit.pop(terim, None)
+            else:
+                kayit[terim] = veri
     return kayit
 
 
-def metinde_mi(eng, rapor):
+def metinde_mi(eng, rapor, yol=None, seviye=None):
     if eng in METINDE_YOK_ZORLA:
         return False
-    k = rapor.get(eng)
+    k = rapor.bul(eng, yol=yol, seviye=seviye) if isinstance(rapor, Rapor) else rapor.get(eng)
     if k is None:
         return None  # raporda yok; karar verilemez
     return k["guven"] != "yok"
@@ -368,7 +395,8 @@ def main():
                 eng = eng.split("/")[0].strip()
                 tr = lotm.parantezsiz(m.get("isim"))
 
-                durum = metinde_mi(eng, rapor)
+                seviye = m.get("seviye")
+                durum = metinde_mi(eng, rapor, yol=ad, seviye=seviye)
                 if durum is None:
                     sayac["mertebe_raporda_yok"] += 1
                     continue
@@ -382,7 +410,8 @@ def main():
 
                 # -------- bolum numaralari: KAPI insanin, ILK GECIS aracin
                 mevcut = m.get("bolum_siniri")
-                tarayici = rapor.get(eng, {}).get("bolum")
+                satir = rapor.bul(eng, yol=ad, seviye=seviye) or {}
+                tarayici = satir.get("bolum")
 
                 if eng in BOLUM_ELLE or tr in BOLUM_ELLE:
                     yeni = BOLUM_ELLE.get(eng, BOLUM_ELLE.get(tr))
@@ -399,7 +428,7 @@ def main():
                             f"{eng}: sozluk={mevcut}, BOLUM_ELLE={yeni}"
                         )
 
-                if not rapor.get(eng, {}).get("guvenilir", True):
+                if not satir.get("guvenilir", True):
                     # kapi_denetle.py'nin cins isim isareti: terim metinde
                     # kucuk harfle de geciyorsa bulunan bolum bir sey
                     # bildirmez.
@@ -435,14 +464,15 @@ def main():
         ust_durum = None
         eng = lotm.parantezsiz(girdi.get("ingilizce")) or None
         if eng:
-            durum = metinde_mi(eng, rapor)
+            durum = metinde_mi(eng, rapor, yol=kategori, seviye=None)
             ust_durum = durum
             if durum is None:
                 sayac["ust_raporda_yok"] += 1
             else:
                 sayac["ust_etiketlendi"] += 1
-                tarayici = rapor.get(eng, {}).get("bolum")
-                guvenilir = rapor.get(eng, {}).get("guvenilir", True)
+                satir = rapor.bul(eng, yol=kategori, seviye=None) or {}
+                tarayici = satir.get("bolum")
+                guvenilir = satir.get("guvenilir", True)
                 mevcut = girdi.get("bolum_siniri")
 
                 # KAPI: yalnizca BOLUM_ELLE'deki elle karar ve yalnizca

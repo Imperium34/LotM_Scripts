@@ -247,3 +247,39 @@ def test_eski_bicim_yalniz_saglam_hizalamada_sayilir():
     assert all("rol yapma" in v["bulunan"] for v in vuruslar)
     assert TD.eski_ozeti(vuruslar[:-1], {"rol yapma"}, 93) == (set(), {})
     assert TD.eski_ozeti(vuruslar, {"rol yapma"}, 93) == ({"rol yapma"}, {"rol yapma": 1})
+
+
+def test_ikisi_farkli_cince_anahtarli_ayni_turkce_terimi_korur(monkeypatch):
+    import lotm
+    ts = [
+        lotm.Terim(tr="Yargı", en="Xio Derecha", zh="“审判”", kategori="Tarot Cemiyeti"),
+        lotm.Terim(tr="Yargı", en="Justiciar", zh="审判者", kategori="Aşkın Yolları"),
+        lotm.Terim(tr="Asılmış Adam", en="Alger Wilson", zh="“倒吊人”", kategori="Tarot Cemiyeti"),
+        lotm.Terim(tr="Asılmış Adam", en="Hanged Man", zh="倒吊人", kategori="words.md › Tarot"),
+    ]
+    monkeypatch.setattr(lotm, "sozluk_yukle", lambda *a, **k: lotm.Sozluk(ts, veri={}))
+    isler, _ = TD.isleri_kur("ikisi", "tr")
+    sonuc = [(k, t.tr, s, t.kategori) for k, s, t, *_ in isler]
+    assert ("zh", "Yargı", "“审判”", "Tarot Cemiyeti") in sonuc
+    assert ("zh", "Yargı", "审判者", "Aşkın Yolları") in sonuc
+    # tirnak farki disinda ayni Cince anahtar: sozluk words.md'ye tercih edilir
+    assert [x for x in sonuc if x[1] == "Asılmış Adam"] == [
+        ("zh", "Asılmış Adam", "“倒吊人”", "Tarot Cemiyeti")
+    ]
+
+
+def test_fark_kayitlari_ayni_terimli_farkli_sorgulari_ayirir():
+    def kayit(sorgu, kaynak_metin, eski_n):
+        return {
+            "terim": "Yargı", "sorgu": sorgu, "kategori": "X",
+            "eslesmeyen": [{"bolum": 12, "kaynak_metin": kaynak_metin, "hedef_metin_dar": "h"}],
+            "eski_sayim": {"Mahkeme": eski_n},
+        }
+    out = TD.fark_kayitlari([
+        kayit("“审判”", "same line", 1),
+        kayit("审判者", "same line", 2),
+    ])
+    anahtarlar = [a for a, _ in out]
+    assert len(set(anahtarlar)) == 4
+    assert ("eski", "Yargı", "“审判”", "Mahkeme") in anahtarlar
+    assert ("eski", "Yargı", "审判者", "Mahkeme") in anahtarlar
