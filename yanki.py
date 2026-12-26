@@ -341,6 +341,7 @@ def mekanik(g: Giris) -> tuple | None:
 # ------------------------------------------------------------------ eslestirme
 
 _YUMUSAMA = {"k": "[kğg]", "p": "[pb]", "t": "[td]", "ç": "[çc]"}
+_SAPKA = str.maketrans("âîû", "aiu")
 
 
 def tr_norm(s: str) -> str:
@@ -348,7 +349,7 @@ def tr_norm(s: str) -> str:
     s = re.sub(r"[“”«»\"]", '"', s)
     s = s.replace("…", "...").replace("*", "")
     s = re.sub(r"(?<![^\W_])_|_(?![^\W_])", "", s)
-    return lotm.tr_kucult(re.sub(r"\s+", " ", s))
+    return lotm.tr_kucult(re.sub(r"\s+", " ", s)).translate(_SAPKA)
 
 
 def zh_norm(s: str) -> str:
@@ -360,16 +361,22 @@ def desen(tr: str) -> re.Pattern:
     """Dize -> normallestirilmis metinde arama deseni.
 
     Sondaki '-' govde isaretidir (ek alir, zaten alt dize). Govdesiz dizenin
-    son unsuzu yumusayabilir (senet -> senedi). '...' parcalari ayni
-    paragrafta sirayla gelir.
+    son unsuzu yumusayabilir (senet -> senedi) ya da unlusu dusebilir
+    (hukum -> hukmu). '...' parcalari ayni paragrafta sirayla gelir.
     """
     d = tr_norm(tr).strip()
     govde = d.endswith("-")
     d = d.rstrip("-").rstrip(".").strip()
     parcalar = [p.strip() for p in re.split(r"\s*\.\.\.\s*", d) if p.strip()]
     kaliplar = [re.escape(p).replace(r"\ ", r"\s+") for p in parcalar]
-    if kaliplar and not govde and parcalar[-1][-1:] in _YUMUSAMA:
-        kaliplar[-1] = kaliplar[-1][:-1] + _YUMUSAMA[parcalar[-1][-1]]
+    if kaliplar and not govde:
+        son_sozcuk = parcalar[-1].rsplit(None, 1)[-1]
+        dusmus = lotm._dusmus_desen(son_sozcuk)
+        if dusmus:
+            son_kalip = re.escape(son_sozcuk)
+            kaliplar[-1] = kaliplar[-1][:-len(son_kalip)] + f"(?:{son_kalip}|{dusmus})"
+        elif parcalar[-1][-1:] in _YUMUSAMA:
+            kaliplar[-1] = kaliplar[-1][:-1] + _YUMUSAMA[parcalar[-1][-1]]
     return re.compile(r".{0,400}?".join(kaliplar) or r"(?!)", re.S)
 
 
@@ -395,6 +402,22 @@ def gruplar(no: int) -> dict:
         return {}
     from gruplar import gruplar as _g
     return _g(no, "tr")
+
+
+@lru_cache(maxsize=None)
+def basliklar_bolum(no: int) -> tuple[str, str]:
+    """(ZH baslik, TR baslik) -- baslikta kurulan girisler icin."""
+    tr_b = ""
+    if no in yayimlanmis():
+        import bolum
+        b = bolum.kaynagi_getir("tr").get(no)
+        tr_b = b.baslik if b else ""
+    try:
+        zb = lotm.bolum_sozlugu(lotm.bolumler_zh()).get(no)
+        zh_b = zb.baslik if zb else ""
+    except (FileNotFoundError, OSError):
+        zh_b = ""
+    return zh_b, tr_b
 
 
 _PARAGRAF = re.compile(r"¶\s*(\d+)(?:\s*[–-]\s*¶?\s*(\d+))?|(?<![\d¶])(\d+)(?!\d)")
@@ -443,6 +466,16 @@ def dize_dogrula(g: Giris, d: Dize) -> DizeSonucu:
     yayimda = [n for n in bolumler if n in yayimlanmis()]
     yerler = [(n, k) for n in yayimda for k, grup in gruplar(n).items() if tr_gecer(d.tr, grup["TR"])]
     zh = zh_norm(d.zh)
+    if not yerler and "başlık" in lotm.tr_kucult(g.kurulum):
+        baslik_yerler = [(n, 0) for n in yayimda if tr_gecer(d.tr, basliklar_bolum(n)[1])]
+        if baslik_yerler:
+            if not zh:
+                zh_durum = "boş"
+            elif any(zh in zh_norm(basliklar_bolum(n)[0]) for n, _ in baslik_yerler):
+                zh_durum = "doğru"
+            else:
+                zh_durum = "yok"
+            return DizeSonucu(d.tr, d.zh, bolumler, yayimda, baslik_yerler, zh_durum)
     if not yerler:
         zh_durum = "-"
     elif not zh:
@@ -450,7 +483,7 @@ def dize_dogrula(g: Giris, d: Dize) -> DizeSonucu:
     elif any(zh in zh_norm(gruplar(n)[k]["ZH"]) for n, k in yerler):
         zh_durum = "doğru"
     elif any(zh in zh_norm(gruplar(n).get(k + i, {}).get("ZH", ""))
-             for n, k in yerler for i in (-1, 1)):
+             for n, k in yerler for i in (-2, -1, 1, 2)):
         zh_durum = "komşu"
     elif any(zh in zh_norm(grup["ZH"]) for n in yayimda for grup in gruplar(n).values()):
         zh_durum = "hizasız"

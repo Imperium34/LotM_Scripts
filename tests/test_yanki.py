@@ -96,11 +96,29 @@ def test_mekanik_yalniz_tirnak_ve_rakamsiz_aciklama():
 
 def test_eslestirme_ek_yumusama_govde_ve_uc_nokta():
     assert Y.tr_gecer("hisse senet", "Hisse senedini aldı.")
+    assert Y.tr_gecer("hüküm", "Benim hükmüm: Ondan uzaklaş!")
+    assert Y.tr_gecer("alakalı bir eşya", "Lanevus'la alâkalı bir eşya")
+    assert Y.tr_gecer("İlim", "îlim öğrenmek")
     assert Y.tr_gecer("o kadar kolay yakalan-", "O kadar kolay yakalanmaz.")
     assert Y.tr_gecer("İnsan yüzlü gül", "insan yüzlü gülü buldu")
     assert Y.tr_gecer("Soytarı... gri sislerin", "“Soytarı… Gri sislerin fevkinde")
     assert Y.tr_gecer("düşünce mavisi", "Hâle'si ’düşünce mavisi’ne bürünmüştü")
     assert not Y.tr_gecer("ışık", "işik")
+
+
+def test_dogrulama_baslik_kurulumu(monkeypatch):
+    _sahte_bolumler(monkeypatch, {156: {1: {"ZH": "你好", "TR": "Merhaba."}}})
+    monkeypatch.setattr(Y, "basliklar_bolum", lambda no: ("第一百五十六章 考虑长远的梅丽莎", "Bölüm 156: İleriyi Düşünen Melissa"))
+    blok = (
+        "### #466 · Başlık\n`Birebir · marjinal · denetlenmedi`\n\n"
+        "- **Kurulum:** 156 başlık\n"
+        "- **Donmuş:**\n  - «ileriyi düşün-» ← 考虑长远\n"
+        "- **Ödeme:** 157\n"
+    )
+    g = Y.girisler(blok)[466]
+    s = Y.dogrula(g)
+    assert [(x.durum, x.zh_durum, x.tr_yerler) for x in s] == [("tr-var", "doğru", [(156, 0)])]
+    assert Y.hukum(s) == "geçti"
 
 
 def test_paragraf_ipuclari():
@@ -116,7 +134,8 @@ def _sahte_bolumler(monkeypatch, veri):
 
 def test_dogrulama_tr_zh_ve_hukum(monkeypatch):
     _sahte_bolumler(monkeypatch, {
-        62: {3: {"ZH": "他很后悔。", "TR": "Pişmandı."}, 4: {"ZH": "抓住了", "TR": "Yakalandı."}},
+        62: {3: {"ZH": "他很后悔。", "TR": "Pişmandı."}, 4: {"ZH": "抓住了", "TR": "Yakalandı."},
+             5: {"ZH": "远处", "TR": "Uzak."}},
     })
     g = Y.girisler(DEFTER)[90]
     s = Y.dogrula(g)
@@ -124,8 +143,10 @@ def test_dogrulama_tr_zh_ve_hukum(monkeypatch):
                                                                ("tr-var", "boş", [(62, 4)])]
     assert Y.hukum(s) == "kısmi"  # ikinci dizenin zh'si yok: tam gecis degil
     assert Y.hukum(s[:1]) == "geçti"
-    # zh komsu grupta: hizalama bir kaymis
+    # zh komsu grupta: hizalama bir-iki kaymis
     s = Y.dogrula(g, [Y.Dize("yakalan-", zh="后悔")])
+    assert s[0].zh_durum == "komşu"
+    s = Y.dogrula(g, [Y.Dize("pişman", zh="远处")])
     assert s[0].zh_durum == "komşu"
     s = Y.dogrula(g, [Y.Dize("yok böyle", zh="后悔")])
     assert s[0].durum == "tr-yok" and Y.hukum(s) == "kaldı"
