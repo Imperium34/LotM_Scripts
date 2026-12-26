@@ -7,12 +7,14 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import secrets
 import subprocess
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import lotm
 import okundu
@@ -32,6 +34,23 @@ OZEL_AGLAR = tuple(ipaddress.IPv4Network(ag) for ag in (
 )) + (TAILSCALE_AGI,)
 CAKISMA = "Bölüm dosyası değişti. Güncel metni görmek için sayfayı yenile."
 KOD_KARAKTERLERI = "abcdefghjkmnpqrstuvwxyz23456789"
+CEREZ_SURESI = 2592000  # 30 gün (inceleme_sunucu.py ile aynı)
+BETIKLER = Path(__file__).resolve().parent
+
+
+def jeton_al(yeni: bool = False) -> str:
+    """Telefon kipinin kalici erisim anahtari (Reports/.telefon_jeton, 0600)."""
+    yol = Path(os.environ.get("LOTM_TELEFON_JETON") or BETIKLER / "Reports" / ".telefon_jeton")
+    if not yeni and yol.exists():
+        jeton = yol.read_text(encoding="utf-8").strip()
+        if len(jeton) >= 20:
+            return jeton
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    jeton = secrets.token_urlsafe(24)
+    fd = os.open(yol, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(jeton + "\n")
+    return jeton
 
 
 class OkurHatasi(Exception):
@@ -199,11 +218,32 @@ class OkurIstegi(BaseHTTPRequestHandler):
 
     do_POST = do_GET
 
+    def oturum_cerezi(self):
+        return (f"lotm_telefon={self.server.oturum}; HttpOnly; SameSite=Strict; "
+                f"Path=/; Max-Age={CEREZ_SURESI}")
+
     def isle(self):
         if self.headers.get_all("Host") != [self.server.netloc]:
             raise OkurHatasi(403, "Sunucunun verdiği adresi kullan.")
-        yol = self.path.partition("?")[0]
+        parca = urlsplit(self.path)
+        yol = parca.path
         yazma = self.command == "POST"
+        if not yazma and yol == "/":
+            sorgu = parse_qs(parca.query)
+            k = sorgu.get("k", [""])[0]
+            jeton = getattr(self.server, "jeton", None)
+            if k:
+                if not (jeton and kod_eslesiyor(k, jeton)):
+                    raise OkurHatasi(403, "Erişim anahtarı hatalı.")
+                bolum = sorgu.get("bolum", [""])[0]
+                hedef = f"/?bolum={bolum}" if re.fullmatch(r"[1-9][0-9]{0,3}", bolum) else "/"
+                self.send_response(303)
+                self.send_header("Location", hedef)
+                self.send_header("Set-Cookie", self.oturum_cerezi())
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if not yazma and yol in SAYFALAR:
             dosya, tur = SAYFALAR[yol]
             self.yanit((VARLIKLAR / dosya).read_bytes(), tur=tur)
@@ -213,9 +253,7 @@ class OkurIstegi(BaseHTTPRequestHandler):
         if yazma and yol == "/api/oturum":
             if not kod_eslesiyor(self.json_oku().get("kod"), self.server.kod):
                 raise OkurHatasi(403, "Erişim kodu hatalı.")
-            self.yanit({"tamam": True}, cerez=(
-                f"lotm_telefon={self.server.oturum}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=604800"
-            ))
+            self.yanit({"tamam": True}, cerez=self.oturum_cerezi())
             return
         if not self.oturum_var():
             raise OkurHatasi(401, "Erişim koduyla tekrar giriş yap.")
@@ -253,11 +291,12 @@ class OkurIstegi(BaseHTTPRequestHandler):
 
 
 class OkurSunucusu(ThreadingHTTPServer):
-    def __init__(self, adres, klasor, okundu_yolu=None):
+    def __init__(self, adres, klasor, okundu_yolu=None, jeton=None):
         self.klasor = klasor.resolve()
         self.okundu = okundu_yolu or okundu.YOL
+        self.jeton = jeton
         self.kod = "".join(secrets.choice(KOD_KARAKTERLERI) for _ in range(12))
-        self.oturum = secrets.token_urlsafe(24)
+        self.oturum = jeton if jeton else secrets.token_urlsafe(24)
         super().__init__(adres, OkurIstegi)
         ip, port = self.server_address
         self.netloc = ip if port == 80 else f"{ip}:{port}"
@@ -291,6 +330,7 @@ def main():
     adres_secimi.add_argument("--tailscale", action="store_true",
                               help="bilgisayarın Tailscale IPv4 adresini otomatik bul")
     ap.add_argument("--port", type=int, default=8765, help="port (varsayılan: 8765)")
+    ap.add_argument("--yeni-jeton", action="store_true", help="telefon erişim anahtarını yenile")
     a = ap.parse_args()
     try:
         ip = ipaddress.IPv4Address(a.adres)
@@ -310,13 +350,25 @@ def main():
             ip = tailscale_adresi()
         except ValueError as hata:
             ap.error(str(hata))
+    uzak = a.tailscale or a.adres != "127.0.0.1"
+    jeton = jeton_al(a.yeni_jeton) if uzak else None
     try:
-        sunucu = OkurSunucusu((str(ip), a.port), lotm.BOLUMLER_TR)
+        if jeton is not None:
+            sunucu = OkurSunucusu((str(ip), a.port), lotm.BOLUMLER_TR, jeton=jeton)
+        else:
+            sunucu = OkurSunucusu((str(ip), a.port), lotm.BOLUMLER_TR)
     except OSError as hata:
         ap.error(f"Sunucu açılamadı: {hata}")
     with sunucu:
         sorgu = f"?bolum={a.bolum}" if a.bolum is not None else ""
-        print(f"Telefon okuru: {sunucu.kok}/{sorgu}\nErişim kodu: {sunucu.kod}", flush=True)
+        adres = f"{sunucu.kok}/{sorgu}"
+        if jeton is not None:
+            ayrac = "&" if sorgu else "?"
+            print(f"Telefon okuru: {adres}\n"
+                  f"  telefonda ilk kez: {adres}{ayrac}k={jeton}\n"
+                  f"  (anahtar 30 gün çerezde kalır; sonra düz adres yeter)", flush=True)
+        else:
+            print(f"Telefon okuru: {adres}\nErişim kodu: {sunucu.kod}", flush=True)
         try:
             sunucu.serve_forever()
         except KeyboardInterrupt:

@@ -1,5 +1,6 @@
 import io
 import json
+import stat
 import subprocess
 from types import SimpleNamespace
 
@@ -13,13 +14,16 @@ import telefon_okur as T
     (["--adres", "192.168.1.22"], "192.168.1.22", False),
     (["--tailscale"], "100.101.102.103", True),
 ])
-def test_dinleme_adresi(monkeypatch, secenekler, beklenen, tailscale):
+def test_dinleme_adresi(monkeypatch, tmp_path, secenekler, beklenen, tailscale):
+    monkeypatch.setenv("LOTM_TELEFON_JETON", str(tmp_path / "jeton"))
+
     def komut(argv, **kwargs):
         assert tailscale and argv == ["tailscale", "ip", "-4"]
         return subprocess.CompletedProcess(argv, 0, stdout="100.101.102.103\n")
 
-    def sunucu(adres, klasor):
+    def sunucu(adres, klasor, jeton=None):
         assert adres == (beklenen, 8765)
+        assert (jeton is not None) == (beklenen != "127.0.0.1")
         raise KeyboardInterrupt
 
     monkeypatch.setattr("sys.argv", ["telefon_okur.py", *secenekler])
@@ -132,3 +136,57 @@ def test_erisim_ve_kayit_http_yolu(bolum_dosyasi):
     assert istek("/api/bolum/68", veri, cerez=cerez)[0] == 200
     assert "Daha akıcı bir cümle." in bolum_dosyasi.read_text()
     assert istek("/api/bolum/68", veri, cerez=cerez)[0] == 409
+
+
+def test_jeton_kalici_ve_yalniz_sahibine_acik(tmp_path, monkeypatch):
+    yol = tmp_path / "jeton"
+    monkeypatch.setenv("LOTM_TELEFON_JETON", str(yol))
+    j1 = T.jeton_al()
+    assert T.jeton_al() == j1 and len(j1) >= 20
+    assert stat.S_IMODE(yol.stat().st_mode) == 0o600
+    assert T.jeton_al(yeni=True) != j1
+
+
+def test_jeton_baglantisi_cerez_olur_ve_bolumu_korur(bolum_dosyasi):
+    jeton = "j" * 32
+    sunucu = SimpleNamespace(netloc="100.101.102.103:8765", kok="http://100.101.102.103:8765",
+                             kod="test-kodu", oturum=jeton, jeton=jeton,
+                             klasor=bolum_dosyasi.parent)
+
+    class Baglanti:
+        def __init__(self, istek):
+            self.istek = istek
+            self.yanit = bytearray()
+
+        def settimeout(self, sure):
+            pass
+
+        def makefile(self, *args):
+            return io.BytesIO(self.istek)
+
+        def sendall(self, veri):
+            self.yanit.extend(veri)
+
+    def istek(yol, cerez="", host=None):
+        baslik = [f"GET {yol} HTTP/1.1", f"Host: {host or sunucu.netloc}"]
+        if cerez:
+            baslik.append(f"Cookie: {cerez}")
+        baglanti = Baglanti("\r\n".join(baslik).encode() + b"\r\n\r\n")
+        T.OkurIstegi(baglanti, ("100.64.0.2", 12345), sunucu)
+        yanit, govde = bytes(baglanti.yanit).split(b"\r\n\r\n", 1)
+        durum = int(yanit.split(b" ", 2)[1])
+        return durum, yanit, govde
+
+    assert istek("/?k=yanlis")[0] == 403
+    assert istek(f"/?k={jeton}", host="evil.example:8765")[0] == 403
+    durum, baslik, _ = istek(f"/?k={jeton}")
+    assert durum == 303
+    assert b"Location: /\r\n" in baslik
+    assert f"Set-Cookie: lotm_telefon={jeton}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000".encode() in baslik
+    durum, baslik, _ = istek(f"/?bolum=68&k={jeton}")
+    assert durum == 303
+    assert b"Location: /?bolum=68\r\n" in baslik
+    durum, baslik, _ = istek(f"/?bolum=evil&k={jeton}")
+    assert durum == 303
+    assert b"Location: /\r\n" in baslik
+    assert istek("/api/bolumler", cerez=f"lotm_telefon={jeton}")[0] == 200
