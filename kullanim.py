@@ -70,8 +70,13 @@ def _cubuk(kalan, tempo):
     return "".join(hucreler)
 
 
-def _satir(ad, kalan, yenilenme, pencere=None):
-    tarih = _tarih(yenilenme)
+def _kota(ad, kalan, yenilenme, pencere=None, genel=True):
+    """genel: hattın kullandığı modelleri sınırlar (yalnız tek bir başka modele ait değil)."""
+    return {"ad": ad, "kalan": kalan, "yenilenme": _tarih(yenilenme), "pencere": pencere, "genel": genel}
+
+
+def _satir(kota):
+    ad, kalan, tarih, pencere = (kota[k] for k in ("ad", "kalan", "yenilenme", "pencere"))
     yuzde = f"%{kalan:.1f}".removesuffix(".0").replace(".", ",")
     metin = f"  {ad:<36} {_cubuk(kalan, _tempo(tarih, pencere))} {yuzde:>6} kaldı"
     if tarih is None:
@@ -151,19 +156,19 @@ def claude():
         raise KotaHatasi("Bu giriş yöntemi abonelik kotasını göstermiyor")
     kotalar = _nesne(veri.get("rate_limits"))
     pencereler = [
-        ("5 saat", _nesne(kotalar.get("five_hour")), SAAT5),
-        ("Haftalık · Tüm modeller", _nesne(kotalar.get("seven_day")), HAFTA),
-        ("Haftalık · Opus", _nesne(kotalar.get("seven_day_opus")), HAFTA),
-        ("Haftalık · Sonnet", _nesne(kotalar.get("seven_day_sonnet")), HAFTA),
-        ("Haftalık · OAuth uygulamaları", _nesne(kotalar.get("seven_day_oauth_apps")), HAFTA),
+        ("5 saat", _nesne(kotalar.get("five_hour")), SAAT5, True),
+        ("Haftalık · Tüm modeller", _nesne(kotalar.get("seven_day")), HAFTA, True),
+        ("Haftalık · Opus", _nesne(kotalar.get("seven_day_opus")), HAFTA, True),
+        ("Haftalık · Sonnet", _nesne(kotalar.get("seven_day_sonnet")), HAFTA, True),
+        ("Haftalık · OAuth uygulamaları", _nesne(kotalar.get("seven_day_oauth_apps")), HAFTA, False),
     ]
     pencereler.extend(
-        (f"Haftalık · {pencere['display_name']}", pencere, HAFTA)
+        (f"Haftalık · {pencere['display_name']}", pencere, HAFTA, pencere["display_name"] in ("Opus", "Sonnet"))
         for pencere in _nesneler(kotalar.get("model_scoped")) if pencere.get("display_name")
     )
     return [
-        _satir(ad, kalan, pencere.get("resets_at"), sure)
-        for ad, pencere, sure in pencereler
+        _kota(ad, kalan, pencere.get("resets_at"), sure, genel)
+        for ad, pencere, sure, genel in pencereler
         if (kalan := _kalan(pencere.get("utilization"))) is not None
     ]
 
@@ -205,7 +210,7 @@ def codex():
             if kimlik != "codex":
                 ad = f"{kota.get('limitName') or kimlik} · {ad}"
             sure = dakika * 60 if type(dakika) is int and dakika > 0 else None
-            satirlar.append(_satir(ad, kalan, pencere.get("resetsAt"), sure))
+            satirlar.append(_kota(ad, kalan, pencere.get("resetsAt"), sure, kimlik == "codex"))
     return satirlar
 
 
@@ -242,25 +247,28 @@ def antigravity():
                 sure = {"5h": "5 saat", "weekly": "Haftalık"}.get(tur, sure or tur)
             ad = f"{grup_adi} · {sure}" if sure else grup_adi
             uzunluk = {"5h": SAAT5, "weekly": HAFTA}.get(tur)
-            satirlar.append(_satir(ad, 100 * kalan, pencere.get("reset_time"), uzunluk))
+            satirlar.append(_kota(ad, 100 * kalan, pencere.get("reset_time"), uzunluk))
     return satirlar
 
 
 def main(argv=None):
-    argparse.ArgumentParser(
+    ap = argparse.ArgumentParser(
         prog="./calistir.sh kullanim",
         description="Claude Code, Codex ve Antigravity için kalan abonelik kotasını göster.",
-    ).parse_args(argv)
+    )
+    ap.add_argument("--json", action="store_true", help="motor başına kotalar, JSON (widget köprüsü okur)")
+    a = ap.parse_args(argv)
     motorlar = (
         ("Claude Code", claude, "claude → /usage"),
         ("Codex", codex, "codex → /status"),
         ("Antigravity", antigravity, "agy → /usage"),
     )
-    kod = 0
+    kod, veri = 0, {}
     with ThreadPoolExecutor(max_workers=len(motorlar)) as havuz:
         sorgular = [havuz.submit(sorgu) for _, sorgu, _ in motorlar]
-        for (ad, _, elle), sorgu in zip(motorlar, sorgular):
-            print(ad)
+        for (ad, islev, elle), sorgu in zip(motorlar, sorgular):
+            if not a.json:
+                print(ad)
             try:
                 satirlar = sorgu.result()
                 if not satirlar:
@@ -274,10 +282,20 @@ def main(argv=None):
             except (OSError, ValueError, subprocess.CalledProcessError):
                 mesaj = "CLI kota bilgisi döndüremedi"
             else:
-                print(*satirlar, sep="\n")
+                if a.json:
+                    veri[islev.__name__] = {"kotalar": [
+                        {**k, "yenilenme": k["yenilenme"] and int(k["yenilenme"].timestamp() * 1000)}
+                        for k in satirlar]}
+                else:
+                    print(*map(_satir, satirlar), sep="\n")
+                continue
+            kod = 1
+            if a.json:
+                veri[islev.__name__] = {"hata": mesaj}
                 continue
             print(f"  {mesaj}. Elle bakmak için {elle}.")
-            kod = 1
+    if a.json:
+        print(json.dumps(veri, ensure_ascii=False))
     return kod
 
 

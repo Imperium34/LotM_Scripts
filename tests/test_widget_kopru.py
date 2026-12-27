@@ -19,7 +19,8 @@ import widget_kopru as W  # noqa: E402
 BEN = {"Tailscale-User-Login": "ben@example.com"}
 YAZ = {**BEN, "X-LotM": "1", "Content-Type": "application/json"}
 KORPUS = {"son": {"no": 5, "baslik": "Deneme", "yayim": None}, "okunan": 2, "okunacak": 3, "incelenen": 3,
-          "incelenecek": 4, "bekleyen": 2, "hat": 6}
+          "incelenecek": 4, "bekleyen": 2, "hat": 6,
+          "motor": {"onayar": "codex", "adimlar": [{"adim": "cevir", "ad": "Çeviri", "motor": "codex", "model": "m"}]}}
 
 
 class _Yonlendirme(urllib.request.HTTPRedirectHandler):
@@ -34,7 +35,8 @@ def kopru(tmp_path, monkeypatch):
     betik = tmp_path / "calistir.sh"
     betik.write_text("""#!/bin/bash
 case "$1" in
-  hat) echo "=== 2/3 · ./calistir.sh cevir $2"; [ "$2" = 6 ] && sleep 30; exit 3 ;;
+  hat) [ "$2" = 9 ] && { read -r -p "  Neon ile <devam> edilsin mi? [e/H] " y; echo "yanit=$y"; exit 1; }
+       echo "=== 2/3 · ./calistir.sh cevir $2"; [ "$2" = 6 ] && sleep 30; exit 3 ;;
   incele) sleep 0.5; echo "  telefonda ilk kez: http://100.64.0.9:8766/?k=anahtar_1-x"; sleep 30 ;;
   telefon) echo "  telefonda ilk kez: http://100.64.0.9:8765/?bolum=$2&k=anahtar2"; sleep 30 ;;
 esac
@@ -47,6 +49,10 @@ esac
     monkeypatch.setattr(W.pwd, "getpwuid", lambda _: type("P", (), {"pw_shell": "/bin/bash"}))
     monkeypatch.setattr(W.Isleyici, "sahip", "ben@example.com")
     monkeypatch.setattr(W.Isleyici, "korpus", type("K", (), {"al": lambda self, taze=False: dict(KORPUS)})())
+    monkeypatch.setattr(W.Isleyici, "kota", type("Q", (), {"al": lambda self, bekle=0: {
+        "claude": {"kalan": 3, "yenilenme": None, "ad": "5 saat"},
+        "codex": {"kalan": 8, "yenilenme": 1893456000000, "ad": "Haftalık", "saat5": None,
+                  "hafta": {"kalan": 8, "yenilenme": 1893456000000}}}})())
     s = W.ThreadingHTTPServer(("127.0.0.1", 0), W.Isleyici)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     acici = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Yonlendirme)
@@ -117,3 +123,50 @@ def test_soru_ve_konsol(kopru):
     assert W.SORU.search("  Yine de Neon ile devam edilsin mi? [e/H]")
     kod, _, govde = kopru("/lotm/")
     assert kod == 200 and "Esrarın Hükümdarı" in govde and "hat 6" in govde
+    assert "<td>Codex<td class='s'>-<td>%8<span" in govde
+    assert "Kota az: Codex %8" in govde and "Karma" in govde  # Claude etkin düzende kullanılmıyor
+    assert json.loads(kopru("/durum")[2])["uyari"] == "Kota az: Codex %8"
+
+
+def test_soru_telefondan_yanitlanir_ve_gunluk_gorunur(kopru):
+    assert "hat çalışmadı" in kopru("/gunluk")[2]
+    assert kopru("/gunluk", baslik={})[0] == 403
+    assert kopru("/calistir", {"is": "yanit", "no": 9, "yanit": "e"}, YAZ)[0] == 409  # iş yok
+    W.baslat("hat", 9)
+    hat = _bekle(lambda: (i := W.isler()["hat"])["durum"] == "soru" and i)
+    assert hat["soru"] == "Neon ile <devam> edilsin mi?"
+    assert "&lt;devam&gt;" in kopru("/gunluk")[2]
+    assert kopru("/calistir", {"is": "yanit", "no": 8, "yanit": "e"}, YAZ)[0] == 409  # eski ekran
+    assert kopru("/calistir", {"is": "yanit", "no": 9, "yanit": "e; id"}, YAZ)[0] == 400
+    assert kopru("/calistir", {"is": "yanit", "no": 9, "yanit": "e"}, YAZ)[0] == 200
+    assert _bekle(lambda: W.isler()["hat"]["durum"] == "hata")
+    assert "yanit=e" in kopru("/gunluk")[2]
+    assert kopru("/calistir", {"is": "yanit", "no": 9, "yanit": "e"}, YAZ)[0] == 409
+
+
+def test_onayar_yalniz_bilinen_ad(kopru, monkeypatch):
+    secilen = []
+    monkeypatch.setattr(W, "onayar_sec", secilen.append)
+    assert kopru("/calistir", {"is": "onayar", "ad": "--help"}, YAZ)[0] == 400
+    assert kopru("/calistir", {"is": "onayar", "ad": "claude"}, YAZ)[0] == 200
+    assert secilen == ["claude"]
+
+
+def test_kota_en_dar_genel_pencere_ve_onbellek(tmp_path, monkeypatch):
+    (tmp_path / "kullanim.py").write_text("""import json, pathlib
+p = pathlib.Path("say"); p.write_text(p.read_text() + "x" if p.exists() else "x")
+k = lambda ad, kalan, genel, sure=604800: {"ad": ad, "kalan": kalan, "yenilenme": None, "genel": genel, "pencere": sure}
+print(json.dumps({"claude": {"kotalar": [k("5 saat", 44.4, True, 18000), k("Hafta", 40, True), k("Opus", 32, True), k("Fable", 0, False)]},
+                  "antigravity": {"kotalar": [k("Hafta", 51, True)]},
+                  "codex": {"hata": "yok"}}))
+raise SystemExit(1)
+""", encoding="utf-8")
+    monkeypatch.setattr(W, "BETIKLER", tmp_path)
+    kota = W.Kota()
+    assert kota.al(bekle=20) == {
+        "claude": {"kalan": 32, "yenilenme": None, "ad": "Opus", "saat5": {"kalan": 44, "yenilenme": None},
+                   "hafta": {"kalan": 32, "yenilenme": None}},
+        "antigravity": {"kalan": 51, "yenilenme": None, "ad": "Hafta", "saat5": None,
+                        "hafta": {"kalan": 51, "yenilenme": None}}}
+    kota.al(bekle=20)
+    assert (tmp_path / "say").read_text() == "x"
