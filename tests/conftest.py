@@ -8,6 +8,7 @@ bozmaz (zaten bozmamasi gerekiyordu; bu onu dogrular).
 """
 
 import json
+import os
 import sys
 from http.client import HTTPResponse
 from io import BytesIO
@@ -70,6 +71,9 @@ def _betikleri_bul():
 BETIKLER = _betikleri_bul()
 DEPO = BETIKLER.parent
 sys.path.insert(0, str(BETIKLER))
+# Testler gelistiricinin sectigi motor on ayarindan etkilenmesin.
+os.environ["LOTM_MOTOR_AYARI"] = str(BETIKLER / "tests" / "yok-motor.json")
+os.environ.pop("LOTM_ONAYAR", None)
 
 
 def inceleme_istegi(isleyici, yol, gorunum=None, **govde):

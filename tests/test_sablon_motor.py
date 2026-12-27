@@ -80,11 +80,8 @@ def test_arguman_deneme_ve_codex():
     # Varsayilan motor 7 Ara'dan beri antigravity; agy kurulu makinede o secilir.
     a = S._arguman_cozumle(["109", "--deneme", "--motor", "claude"])
     assert a.motor == "claude" and a.deneme and a.model
-    try:
-        S._arguman_cozumle(["109", "--motor", "codex"])
-        assert False
-    except SystemExit:
-        pass
+    a = S._arguman_cozumle(["109", "--motor", "codex"])
+    assert a.motor == "codex" and a.model == "gpt-6.3-astra"  # 27 Ara: Plus'ta Astra var
     try:
         S._arguman_cozumle(["109", "devam", "--deneme"])
         assert False
@@ -104,3 +101,23 @@ def test_tarot_uyarisi_esik(tmp_path=None):
     assert S.tarot_uyarisi(k, "antigravity", "gemini-4-neon-high", False) is True
 
 
+def test_codex_sablonu_isaretli_cevaptan_kurar(tmp_path, monkeypatch):
+    klasor = tmp_path / "Ch_109-codex"
+    klasor.mkdir()
+    cevap = "\n".join([S.DOSYA_ISARETI.format("Ch_109.md"), "# Şablon", S.DOSYA_ISARETI.format("Ch_109_zh.tsv"),
+                       "1\t愚者", S.SOHBET_ISARETI, "## F", "yok"])
+    cagri = {}
+
+    def calistir(istem, motor, **k):
+        cagri.update(k, motor=motor)
+        return S.M.Sonuc(True, metin=cevap, motor=motor)
+
+    monkeypatch.setattr(S.M, "calistir", calistir)
+    monkeypatch.setattr(S, "_deneme_denetle", lambda no, k: 0)
+    a = S._arguman_cozumle(["109", "--deneme", "--motor", "codex"])
+    assert S._uret_dosyasiz(a, klasor, "istem", "codex", {}) == 0
+    assert (cagri["motor"], cagri["motor_model"]) == ("codex", "gpt-6.3-astra")
+    assert cagri["cwd"] == S.BETIKLER and cagri["agy_ayarlar"] is None  # KOK git deposu değil
+    assert (klasor / "Ch_109_zh.tsv").read_text(encoding="utf-8") == "1\t愚者\n"
+    istem = S.istem_kur(109, klasor, [], beceri=[], motor="codex")
+    assert "salt okunur" in istem and "ön ekleri izinlidir" not in istem and S.SOHBET_ISARETI in istem

@@ -304,3 +304,44 @@ def test_adim_calistir_ve_cevap_ayari_ile_uygulanir(tmp_path, monkeypatch):
     assert M.cevap_ayari("g", "g", "claude", None, adim="okuma")["model"] == "opus"
 
 
+
+
+def test_onayar_secimi_onceligi_ve_bozuk_dosya(tmp_path, monkeypatch, capsys):
+    import pytest
+
+    for komut in ("LOTM_CLAUDE", "LOTM_CODEX", "LOTM_AGY"):
+        monkeypatch.setenv(komut, str(_betik(tmp_path / komut.lower(), "")))
+    for ad in ("LOTM_ONAYAR", "LOTM_MOTOR_CEVIR", "LOTM_MOTOR_SABLON", "LOTM_MOTOR_SADAKAT"):
+        monkeypatch.delenv(ad, raising=False)
+    yol = tmp_path / "Tools" / "motor.json"
+    monkeypatch.setattr(M, "ONAYAR_YOLU", yol)
+    assert M.onayar() == "varsayilan"
+    assert (M.motor_sec("sablon"), M.motor_sec("cevir")) == ("antigravity", "claude")
+
+    for one in M.MOTORLAR:
+        assert M.main([one]) == 0
+        d = {x["adim"]: (x["motor"], x["model"]) for x in M.ozet()["adimlar"]}
+        # Ön ayar adını şablonu yazan motordan alır, her biri üç motoru da kullanır.
+        assert d["sablon"][0] == one
+        assert {m for m, _ in d.values()} == set(M.MOTORLAR)
+        # Çeviren motor sadakatte tek başına kalmaz; çift okuyucular ayrı motorlardır.
+        assert d["cevir"][0] != d["sadakat"][0] != d["sadakat2"][0]
+        assert d["okuma"][0] != d["okuma2"][0]
+        assert M.ikinci_motor(d["okuma"][0], adim="okuma") == d["okuma2"][0]
+    M.main(["codex"])
+    assert dict((x["adim"], x["model"]) for x in M.ozet()["adimlar"])["sablon"] == "gpt-6.3-astra"
+
+    # Bayrak ve adım değişkeni ön ayarı ezer; hat'ın sabitlediği ön ayar dosyayı ezer.
+    monkeypatch.setenv("LOTM_MOTOR_CEVIR", "claude")
+    assert M.motor_sec("cevir") == "claude"
+    assert M.motor_sec("cevir", {"cevir": "antigravity"}) == "antigravity"
+    monkeypatch.setenv("LOTM_ONAYAR", "varsayilan")
+    assert M.motor_sec("sablon") == "antigravity"
+    monkeypatch.delenv("LOTM_ONAYAR")
+
+    for bozuk in ("{", "[]", '{"onayar": "x"}', '{"onayar": []}'):
+        yol.write_text(bozuk, encoding="utf-8")
+        assert M.onayar() == "varsayilan"
+    assert "UYARI" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        M.main(["bilinmeyen"])

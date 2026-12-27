@@ -21,11 +21,16 @@ Motorlar:
                  Girdi 128 KB arguman sinirini asabildigi icin gecici dosyaya
                  yazilir, -p ona isaret eder, sonra silinir. Efor model adinda;
                  --effort yalniz LOTM_AGY_EFOR verilirse. LOTM_AGY_MODEL.
-                 Arac izni ayarlanamaz: araclar istenirse claude'a duser.
+                 araclar claude bicimindedir, istenirse claude'a duser; agy'ye arac
+                 izni agy_ayarlar ile verilir (sablon, sonra'nin triyaji).
 
 Seviyeler: LOTM_SEVIYE (orta/yuksek; takma adlar mid/high) ya da adim basina
 LOTM_SEVIYE_<ADIM> / VARSAYILAN_SEVIYE (MODELLER). LOTM_MODEL /
 LOTM_CODEX_MODEL / LOTM_AGY_MODEL acikca verilmisse seviye secimini ezer.
+
+On ayar: './calistir.sh motor claude|codex|antigravity' sablonu secilen motora verir,
+oteki adimlari uc motora dagitir (ONAYARLAR); 'varsayilan' on ayarsiz duzene doner. Secim Tools/motor.json'dadir. Sira:
+--motor -> LOTM_MOTOR_<ADIM> -> on ayar -> VARSAYILAN_MOTOR.
 
 Kota: KOTA_DOLU bu surecte kotasi dolan motorlar (LOTM_KOTA_DOLU ile ebeveynden
 gelir). Kotasi dolan motor bir daha cagrilmaz. Basilan 'HATA' / 'KOTA <motor>'
@@ -34,6 +39,7 @@ satirlarini sonra.py'nin paralel ebeveyni kosu.log'da arar: degistirmeyin.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -41,6 +47,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,6 +155,7 @@ VARSAYILAN_SEVIYE = {
     "birlestir": "yuksek",
     "cevir": "yuksek",
     "sablon": "yuksek",
+    "ses_ayari": "yuksek",
 }
 
 # Varsayilan motorlar: okuma/triyaj/birlestir claude; donem/sadakat/duzeltme
@@ -163,7 +171,65 @@ VARSAYILAN_MOTOR = {
     "duzeltme": "codex",
     "triyaj": "claude",
     "birlestir": "claude",
+    "cevir": "claude",
+    "sablon": "antigravity",
+    "ses_ayari": "claude",
 }
+
+# On ayarlar (27 Ara): her biri uc motoru karistirir ve adini sablonu yazan motordan alir.
+# sadakat hep codex (110-160'ta yalniz codex'in buldugunun %84'u kabul edildi, bolum basina
+# ~12); codex ceviri yapmaz, ceviriyi yapan motor sadakatte tek basina kalmaz. triyaj ve
+# birlestir sablonu claude yazinca codex'te, otekilerde claude'da (184 denemesi: 71 maddenin 66'si ayni).
+ONAYARLAR = {
+    "claude": {
+        "sablon": "claude", "cevir": "antigravity", "okuma": "codex", "okuma2": "claude",
+        "donem": "codex", "duzeltme": "codex", "sadakat": "codex", "sadakat2": "antigravity",
+        "zh": "antigravity", "triyaj": "codex", "birlestir": "codex", "ses_ayari": "claude",
+    },
+    "codex": {
+        "sablon": "codex", "cevir": "antigravity", "okuma": "claude", "okuma2": "codex",
+        "donem": "claude", "duzeltme": "antigravity", "sadakat": "codex", "sadakat2": "antigravity",
+        "zh": "antigravity", "triyaj": "claude", "birlestir": "claude", "ses_ayari": "claude",
+    },
+    "antigravity": {
+        "sablon": "antigravity", "cevir": "claude", "okuma": "antigravity", "okuma2": "codex",
+        "donem": "codex", "duzeltme": "codex", "sadakat": "codex", "sadakat2": "antigravity",
+        "zh": "antigravity", "triyaj": "claude", "birlestir": "claude", "ses_ayari": "claude",
+    },
+}
+ONAYARSIZ = "varsayilan"
+ONAYAR_YOLU = Path(
+    os.environ.get("LOTM_MOTOR_AYARI")
+    or Path(os.environ.get("LOTM_KOK") or BETIKLER.parent) / "Tools" / "motor.json"
+)
+
+
+def onayar() -> str:
+    """Secili on ayar ya da 'varsayilan'. LOTM_ONAYAR dosyayi ezer: hat.py basladigi
+    on ayari alt adimlara boyle sabitler. Bozuk dosya hatti durdurmaz."""
+    ad = os.environ.get("LOTM_ONAYAR")
+    if not ad:
+        try:
+            ad = json.loads(ONAYAR_YOLU.read_text(encoding="utf-8"))["onayar"]
+        except FileNotFoundError:
+            return ONAYARSIZ
+        except (OSError, ValueError, KeyError, TypeError):
+            ad = None
+    if ad == ONAYARSIZ or (isinstance(ad, str) and ad in ONAYARLAR):
+        return ad
+    print(f"  UYARI: motor on ayari okunamadi ({ONAYAR_YOLU}), varsayilan kullaniliyor", file=sys.stderr, flush=True)
+    return ONAYARSIZ
+
+
+def varsayilan_motor(adim: str) -> str | None:
+    return ONAYARLAR.get(onayar(), {}).get(adim) or VARSAYILAN_MOTOR.get(adim)
+
+
+def sablon_modeli(motor: str) -> str:
+    """Sablon her motorda en guclu modelle uretilir (claude: 1M baglam)."""
+    ortam = {"claude": "LOTM_SABLON_MODEL", "codex": "LOTM_SABLON_CODEX_MODEL",
+             "antigravity": "LOTM_SABLON_AGY_MODEL"}[motor]
+    return os.environ.get(ortam) or ("opus[1m]" if motor == "claude" else MODELLER[motor]["yuksek"])
 
 
 def _komut_var(motor: str) -> bool:
@@ -176,12 +242,12 @@ def ikinci_motor(
     birinci: str, secimler: dict | None = None, adim: str = "sadakat"
 ) -> str:
     """Cift sadakat / cift okumada ikinci okuyucu. --motor <adim>2=... /
-    LOTM_MOTOR_<ADIM>2 / VARSAYILAN_MOTOR['<adim>2'] (ikisi de codex)."""
+    LOTM_MOTOR_<ADIM>2 / varsayilan_motor('<adim>2')."""
     anahtar = f"{adim}2"
     m = (
         (secimler or {}).get(anahtar)
         or os.environ.get(f"LOTM_MOTOR_{anahtar.upper()}")
-        or VARSAYILAN_MOTOR.get(anahtar)
+        or varsayilan_motor(anahtar)
     )
     if m:
         if m not in MOTORLAR:
@@ -221,7 +287,8 @@ def motor_sec(adim: str, secimler: dict | None = None) -> str:
     m = (
         (secimler or {}).get(adim)
         or os.environ.get(f"LOTM_MOTOR_{adim.upper()}")
-        or VARSAYILAN_MOTOR.get(adim, "claude")
+        or varsayilan_motor(adim)
+        or "claude"
     )
     if m in MOTOR_KOMUTU and not _komut_var(m):
         print(f"  UYARI: {adim} icin {m} bulunamadi, claude ile calisiyor", flush=True)
@@ -597,6 +664,52 @@ def etiket_oku(cikti: Path) -> str:
     return yan.read_text(encoding="utf-8").strip() if yan.exists() else "claude"
 
 
+# ---------------------------------------------------------------- on ayar komutu
+
+ADIM_ADLARI = {
+    "sablon": "Şablon", "cevir": "Çeviri", "okuma": "Okuma", "okuma2": "Okuma (ikinci)",
+    "donem": "Dönem", "ses_ayari": "Ses ayarı", "sadakat": "Sadakat", "sadakat2": "Sadakat (ikinci)",
+    "zh": "Çince denetimi", "duzeltme": "Düzeltme", "triyaj": "Triyaj", "birlestir": "Birleştirme",
+}
+
+
+def ozet() -> dict:
+    """Etkin on ayar ve adim basina motor/model (widget koprusu ve 'motor' komutu)."""
+    adimlar, birinciler = [], {}
+    for adim, ad in ADIM_ADLARI.items():
+        if adim.endswith("2"):
+            motor = ikinci_motor(birinciler[adim[:-1]], adim=adim[:-1])
+        else:
+            motor = birinciler[adim] = motor_sec(adim)
+        model = (sablon_modeli(motor) if adim == "sablon"
+                 else model_ve_efor(motor, adim=adim)[0])
+        adimlar.append({"adim": adim, "ad": ad, "motor": motor, "model": model or "CLI varsayılanı"})
+    return {"onayar": onayar(), "adimlar": adimlar}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="./calistir.sh motor",
+        description="Motor ön ayarı: seçilen motor şablonu, çeviriyi, okumayı ve birleştirmeyi yapar; "
+                    "denetim öteki ikisinde kalır. Adsız: etkin düzeni gösterir.")
+    ap.add_argument("ad", nargs="?", choices=[*ONAYARLAR, ONAYARSIZ])
+    a = ap.parse_args(argv)
+    if a.ad:
+        from lotm import atomik_yaz
+
+        ONAYAR_YOLU.parent.mkdir(parents=True, exist_ok=True)
+        atomik_yaz(ONAYAR_YOLU, json.dumps({"onayar": a.ad}) + "\n")
+    d = ozet()
+    print(f"Ön ayar: {d['onayar']}")
+    for x in d["adimlar"]:
+        print(f"  {x['ad']:<18} {x['motor']:<12} {x['model']}")
+    if a.ad:
+        print("Süren hat başladığı ön ayarla biter. Yarım kalmış bir bölümde motoru değişen adımlar yeniden çalışır.")
+        if os.environ.get("LOTM_ONAYAR"):
+            print("UYARI: LOTM_ONAYAR ayarlı ve kaydedilen seçimi eziyor.")
+    return 0
+
+
 __all__ = [
     "VARSAYILAN_MODEL",
     "VARSAYILAN_EFOR",
@@ -615,6 +728,11 @@ __all__ = [
     "seviye_sec",
     "seviye_modeli",
     "VARSAYILAN_MOTOR",
+    "ONAYARLAR",
+    "ONAYARSIZ",
+    "onayar",
+    "varsayilan_motor",
+    "sablon_modeli",
     "ikinci_motor",
     "cikti_motoru",
     "motor_sec",
@@ -629,3 +747,7 @@ __all__ = [
     "motor_etiketi_yaz",
     "etiket_oku",
 ]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

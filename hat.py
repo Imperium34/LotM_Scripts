@@ -10,7 +10,10 @@ sürer. İlk hatada durur. Karar uygulamaz: sonunda sıradaki komutu yazar
 (genellikle 'incele N --tek'; o da şablon önerilerini ardından açar).
 
 Tarot uyarısı şablon adımının başında sorulur. Baştan geçmek için --tarot-tamam,
-başka motor için --sablon-motor claude.
+başka motor için --sablon-motor claude ya da codex.
+
+Motorlar ön ayardan gelir (./calistir.sh motor). Koşu başladığı ön ayarla biter:
+arada değiştirilen ön ayar bir sonraki koşuda geçerli olur.
 
 LOTM_NTFY_TOPIC ayarlıysa adım başına değil, sonda tek bildirim gider.
 """
@@ -18,6 +21,7 @@ LOTM_NTFY_TOPIC ayarlıysa adım başına değil, sonda tek bildirim gider.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -86,7 +90,7 @@ def main(argv=None) -> int:
         prog="hat", description="Şablon, çeviri ve sonra --otomatik. Biten adımlar atlanır, ilk hatada durur.")
     ap.add_argument("no", type=int, metavar="BOLUM")
     ap.add_argument("--tarot-tamam", action="store_true", help="Tarot uyarısını sormadan geç")
-    ap.add_argument("--sablon-motor", choices=[m for m in M.MOTORLAR if m != "codex"],
+    ap.add_argument("--sablon-motor", choices=M.MOTORLAR,
                     help="şablon adımının motoru (Tarot bölümünde claude düşünülebilir)")
     ap.add_argument("--kuru", action="store_true", help="yalnız kalan adımları yaz")
     a = ap.parse_args(argv)
@@ -95,9 +99,12 @@ def main(argv=None) -> int:
 
     b = sonra.Bolum(a.no, parti_boyu=6000)
     kalan = adimlar(b, a)
+    onayar = M.onayar()
     print(f"hat {a.no}: " + (" → ".join(ad for ad, _ in kalan) or "model adımı kalmadı"), flush=True)
+    print(f"motor ön ayarı: {onayar}", flush=True)
     if a.kuru:
         return 0
+    os.environ["LOTM_ONAYAR"] = onayar
     t0 = time.monotonic()
     kod, ozet = kos(b, kalan)
     print(f"\n{'HATA: ' if kod not in (0, 130) else ''}{ozet}")

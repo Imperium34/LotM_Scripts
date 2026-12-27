@@ -509,8 +509,8 @@ def bolum_isle(no: int, a, otomatik: bool) -> str:
             if otomatik:
                 motor = S.motor_sec("ses_ayari", {"ses_ayari": a.motor} if getattr(a, "motor", None) else None)
                 motor_acik = bool(a.motor or os.environ.get("LOTM_MOTOR_SES_AYARI"))
-                if not S.model_guncel(girdi, cikti, motor, a.model, acik_motor=motor_acik):
-                    if not S.yurut(girdi, cikti, a.model, a.sure, motor=motor):
+                if not S.model_guncel(girdi, cikti, motor, a.model, acik_motor=motor_acik, adim="ses_ayari"):
+                    if not S.yurut(girdi, cikti, a.model, a.sure, motor=motor, adim="ses_ayari"):
                         return "HATA: doruk modeli çalışmadı"
             d = S.durum(girdi, cikti)
             notlar.append(f"doruk: {d} {girdi.name} -> {cikti.name}")

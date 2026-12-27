@@ -33,6 +33,7 @@
 #      ./calistir.sh durum [N]  hazırlık, çeviri ve inceleme durumu, sıradaki komut
 #                               numarasız kullanımda işlem bekleyen ilk bölüm
 #      ./calistir.sh kullanim  Claude Code, Codex ve Antigravity kotaları
+#      ./calistir.sh motor [AD]  motor ön ayarı (motorlar.ONAYARLAR), kayıt Tools/motor.json
 #      ./calistir.sh test [pytest seçenekleri]  testleri çalıştır
 #      ./calistir.sh kontrol  sadece numaralandirma dogrulamasi
 #      ./calistir.sh denetim  sadece yayim denetimi (hizli, gunluk)
@@ -907,7 +908,8 @@ Bölüm ve çeviri
 
   ./calistir.sh telefon [N] [--tailscale | --adres IP] [--bosta-kapan DK]   Bölümü tarayıcıda oku ve düzenle
   ./calistir.sh okundu [N|A-B ...] [--geri]             Elle okunan bölümleri işaretle, kaldığın yer
-  ./calistir.sh kullanim                 Model abonelik kotaları
+  ./calistir.sh kullanim [--json]        Model abonelik kotaları
+  ./calistir.sh motor [claude|codex|antigravity|varsayilan]   Motor ön ayarı: göster ya da seç
   ./calistir.sh bildirim-dene            Telefona deneme bildirimi (LOTM_NTFY_TOPIC)
 
 Tanıtım
@@ -966,6 +968,7 @@ case "$komut" in
   telefon) exec python3 -B "$TOOLS/telefon_okur.py" "$@" ;;
   okundu) exec python3 "$TOOLS/okundu.py" "$@" ;;
   kullanim) exec python3 -B "$TOOLS/kullanim.py" "$@" ;;
+  motor) exec python3 -B "$TOOLS/motorlar.py" "$@" ;;
   once | sablon | duzelt | cevir | sonra | okuma | kiyas | tanitim) bildirimli_calistir python3 "$TOOLS/$komut.py" "$@" ;;
   bildirim-dene) exec python3 -B "$TOOLS/bildirim.py" dene ;;
   hat) exec python3 -B "$TOOLS/hat.py" "$@" ;;  # bildirimini kendi gönderir (hangi adım durdu)

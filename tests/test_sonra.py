@@ -1008,3 +1008,27 @@ def test_sonra_kararlar_editor_kaydi_varsa_isaretleri_korur(tmp_path, monkeypatc
     assert canli.read_text() == metin
     assert all(yol.read_bytes() == b"canli" for yol in isaretler)
     assert not (tmp_path / "yedek").exists()
+
+
+def test_cift_okuyucu_etiket_ornegi_gercek_motorlari_gosterir(tmp_path, monkeypatch):
+    """Istemdeki ornek etiketler o kosunun motorlari olmali: Astra 184'te sabit ornegi kopyalamisti."""
+    monkeypatch.setattr(S, "BOLUMLER", tmp_path)
+    monkeypatch.setattr(S, "RAPOR", tmp_path / "sonra")
+    monkeypatch.setattr(S, "SABLONLAR", tmp_path / "yok")
+    monkeypatch.setattr(S, "KARARLAR", tmp_path / "yok.md")
+    monkeypatch.setattr(S, "istem", lambda ad: "ISTEM")
+    (tmp_path / "0060.md").write_text(BOLUM, encoding="utf-8")
+    b = S.Bolum(60, 6000)
+    b.klasor.mkdir(parents=True)
+
+    def ciktilar(adlar):
+        for ad in adlar:
+            (b.klasor / ad).write_text("bulgu yok", encoding="utf-8")
+        return [b.klasor / ad for ad in adlar]
+
+    sadakat = ciktilar(["2_sadakat_cikti_01.codex.md", "2_sadakat_cikti_01.antigravity.md"])
+    okuma = ciktilar(["1_okuma_cikti.claude.md", "1_okuma_cikti.codex.md"])
+    girdi, _ = b.birlestir(sadakat, okuma)[0]
+    metin = girdi.read_text(encoding="utf-8")
+    assert '"sadakat_motor": ["antigravity", "codex"]' in metin
+    assert '"okuma_motor": ["claude", "codex"]' in metin

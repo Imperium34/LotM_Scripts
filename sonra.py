@@ -78,6 +78,7 @@ from __future__ import annotations
 import argparse
 import copy
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -337,7 +338,26 @@ def durum(girdi: Path, cikti: Path) -> str:
     return "TAMAM"
 
 
-def model_girdisi(girdi: str, araclar=None) -> str:
+def agy_arac_izinleri(araclar: list) -> list:
+    """Claude arac listesinin agy karsiligi (--settings, yalniz bu oturum; bkz. sablon.agy_izinleri).
+    Basliksiz agy izin soramaz: listede olmayan komut cagriyi dusurur."""
+    izinler = [f"read_file({KOK.resolve()})"]
+    for arac in araclar:
+        m = re.fullmatch(r"Bash\(python3 (\w+\.py):\*\)", arac)
+        if m:
+            izinler += [f"command({py} {yol})" for py in ("python3", "python")
+                        for yol in (m[1], f"./{m[1]}", (BETIKLER / m[1]).resolve())]
+    return izinler + [f"command({k})" for k in ("grep", "rg", "cat", "head", "tail", "wc", "ls")]
+
+
+def model_girdisi(girdi: str, araclar=None, motor: str = "claude") -> str:
+    if araclar and motor == "antigravity":
+        komutlar = [i[8:-1] for i in agy_arac_izinleri(araclar) if i.startswith("command(")]
+        return girdi + ("\n\n---\nNot: Yalnız şu komut ön ekleri izinlidir (ardından argüman verilebilir): "
+                        + "; ".join(f"`{k}`" for k in komutlar)
+                        + ". Her komut tek başına çalışır: boru, `;`, `&&`, `||`, `$(...)`, yönlendirme ya da "
+                        "başka bir program kullanma; izin verilmiyor ve çağrının tamamını düşürüyor. "
+                        "Emin değilsen dosya okuma aracını kullan.\n")
     if not araclar and os.environ.get("LOTM_DOSYA_NOTU", "1") != "0":
         return girdi + DOSYA_ARAMA_NOTU
     return girdi
@@ -349,7 +369,8 @@ def model_guncel(girdi: Path, cikti: Path, motor: str, model: str | None,
         return False
     metin = girdi.read_text(encoding="utf-8")
     beklenen = motorlar.cevap_ayari(
-        metin, model_girdisi(metin, araclar), motor, model, araclar=araclar, adim=adim
+        metin, model_girdisi(metin, araclar, motor), motor, model,
+        araclar=None if motor == "antigravity" else araclar, adim=adim
     )
     ayar = motorlar.ayar_oku(cikti)
     if ayar is not None:
@@ -1788,7 +1809,7 @@ class Bolum:
                 f"okundu ({', '.join(sorted(motorlar_set))}; her bloğun başındaki `motor:` etiketi). "
                 "Her sadakat bulgusuna `sadakat_motor` alanı ekle: aynı yer ve aynı sorun için "
                 "ikisi de bulgu verdiyse tek maddede birleştir ve iki motoru da yaz "
-                '(`"sadakat_motor": ["claude", "codex"]`); biri verdiyse yalnız onu. Aynı yerde '
+                f'(`"sadakat_motor": {json.dumps(sorted(motorlar_set))}`); biri verdiyse yalnız onu. Aynı yerde '
                 "farklı sorunlar ayrı maddedir. `yeni` için iki öneri farklıysa birini harfi "
                 "harfine al, ötekini `neden`'e yaz. Bu modda sadakat kaynaklı madde KESIN "
                 + ("olamaz; KARAR ya da ELE olur.\n\n" if ELE_ACIK else "olamaz, KARAR'dır.\n\n") + sadakat)
@@ -1800,7 +1821,7 @@ class Bolum:
                 + ", ".join(motoru(p) or motorlar.etiket_oku(p) for p in okuma_dosyalari)
                 + "; her bloğun başındaki `motor:` etiketi). Her okuma bulgusuna `okuma_motor` alanı "
                 "ekle: aynı yer ve aynı sorun için ikisi de bulgu verdiyse tek maddede birleştir ve iki "
-                'motoru da yaz (`"okuma_motor": ["antigravity", "codex"]`); biri verdiyse yalnız onu. '
+                f'motoru da yaz (`"okuma_motor": {json.dumps(sorted({motoru(p) for p in okuma_dosyalari}))}`); biri verdiyse yalnız onu. '
                 "`yeni` için iki öneri farklıysa birini harfi harfine al, ötekini `neden`'e yaz. "
                 "Okuma maddelerinin KESIN/KARAR ayrımı değişmez.\n\n"
                 + "\n\n".join(f"<!-- {p.name} · motor: {motoru(p) or motorlar.etiket_oku(p)} -->\n"
@@ -2154,14 +2175,18 @@ def yurut(girdi: Path, cikti: Path, model: str | None, sure: int,
     """Taze bir oturum: girdi dosyasi modele, cevap ciktiya. Hata olursa cikti yazilmaz."""
     print(f"  {motor}: {girdi.name} -> {cikti.name} ...", flush=True)
     girdi_metni = girdi.read_text(encoding="utf-8")
-    metin_girdi = model_girdisi(girdi_metni, araclar)
+    metin_girdi = model_girdisi(girdi_metni, araclar, motor)
+    agy = {}
+    if araclar and motor == "antigravity":
+        agy = dict(agy_dosya_okur=True, agy_ayarlar={"permissions": {"allow": agy_arac_izinleri(araclar)}})
+        araclar = None  # arac izni agy_ayarlar'da; araclar verilirse calistir claude'a duser
     ayar = motorlar.cevap_ayari(girdi_metni, metin_girdi, motor, model, araclar=araclar, adim=adim)
     cikti.parent.mkdir(parents=True, exist_ok=True)
     motorlar.ayar_yaz(cikti, {})
     # kota=KOTA_DOLU: sonra'nin adi uzerinden (testler S.KOTA_DOLU'yu degistirebilir)
     bas = time.time()
     s = motorlar.calistir(metin_girdi, motor, model, sure, araclar, cwd=BETIKLER,
-                          gecici=cikti, kota=KOTA_DOLU, adim=adim)
+                          gecici=cikti, kota=KOTA_DOLU, adim=adim, **agy)
     sure_dk = f"{(time.time() - bas) / 60:.1f} dk"
     if not s.ok:
         if not s.kota and HIZ_SINIRI.search(s.hata or ""):
@@ -2354,8 +2379,6 @@ def main(argv=None) -> int:
             gereken_motorlar.add(ikinci_motor(motor_sec("sadakat", motor_secimleri), motor_secimleri))
         if "okuma" in gereken_adimlar and cift_okuma:
             gereken_motorlar.add(ikinci_motor(motor_sec("okuma", motor_secimleri), motor_secimleri, "okuma"))
-        if "triyaj" in gereken_adimlar and motor_sec("triyaj", motor_secimleri) == "antigravity":
-            gereken_motorlar.add("claude")
         if "claude" in gereken_motorlar and not shutil.which(claude_komutu(None)[0]):
             print(f"YOK: '{claude_komutu(None)[0]}' komutu. Claude Code kurulu degil ya da PATH'te degil:")
             print("  curl -fsSL https://claude.ai/install.sh | bash   (sonra bir kez 'claude' ile giris)")

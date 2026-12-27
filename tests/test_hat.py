@@ -69,3 +69,20 @@ def test_cevrilmis_bolume_sablon_uretmez_ve_kuru_calistirmaz(hat, capsys):
     hat.b.dosya.write_text("x", encoding="utf-8")
     assert H.main(["181", "--kuru"]) == 0
     assert "hat 181: sonra\n" in capsys.readouterr().out and hat.cagrilar == []
+
+
+def test_baslangictaki_onayar_alt_adimlara_sabitlenir(hat, monkeypatch, tmp_path):
+    yol = tmp_path / "motor.json"
+    yol.write_text('{"onayar": "codex"}', encoding="utf-8")
+    monkeypatch.setattr(H.M, "ONAYAR_YOLU", yol)
+    monkeypatch.setenv("LOTM_ONAYAR", "")  # koşunun yazdığı değer test sonunda geri alınır
+    gorulen, asil = [], H.subprocess.run
+
+    def run(komut, cwd=None):
+        gorulen.append(H.M.onayar())
+        yol.write_text('{"onayar": "claude"}', encoding="utf-8")
+        return asil(komut, cwd=cwd)
+
+    monkeypatch.setattr(H.subprocess, "run", run)
+    assert H.main(["181"]) == 0
+    assert gorulen == ["codex"] * 3

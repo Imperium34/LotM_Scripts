@@ -187,3 +187,28 @@ def test_duzelt_basarisizsa_rapor_yazilir_ve_cikis_kodu_korunur(depo, monkeypatc
     assert Z.main([str(depo["zincir"])]) == 4
     rapor = depo["t"] / "haftalik" / f"{bugun()}.md"
     assert "bölüm değişti (çıkış kodu: 4)" in rapor.read_text()
+
+
+def test_triyaj_agyde_izinli_komutlarla_kosar(tmp_path, monkeypatch):
+    import json
+
+    kayit = tmp_path / "arg.txt"
+    girdi_kopya = tmp_path / "girdi_kopya.md"
+    agy = tmp_path / "agy"
+    agy.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$@" > "{kayit}"\n'
+        f'cp "{tmp_path}"/*.agy-girdi.md "{girdi_kopya}"\n'
+        "echo RAPOR\n", encoding="utf-8")
+    agy.chmod(0o755)
+    monkeypatch.setenv("LOTM_AGY", str(agy))
+    girdi, cikti = tmp_path / "g.md", tmp_path / "4_triyaj_cikti.md"
+    girdi.write_text("görev\n", encoding="utf-8")
+    assert sonra.yurut(girdi, cikti, None, 30, sonra.TRIYAJ_ARACLARI, "antigravity", adim="triyaj")
+    assert cikti.read_text(encoding="utf-8").strip() == "RAPOR"
+    arg = kayit.read_text(encoding="utf-8").splitlines()
+    izin = json.loads(arg[arg.index("--settings") + 1])["permissions"]["allow"]
+    assert "command(python3 toplu_denetle.py)" in izin and "command(sed)" not in izin
+    assert "`python3 toplu_denetle.py`" in girdi_kopya.read_text(encoding="utf-8")
+    # İkinci koşuda çıktı güncel sayılır, model yeniden çağrılmaz.
+    assert sonra.model_guncel(girdi, cikti, "antigravity", None, sonra.TRIYAJ_ARACLARI, adim="triyaj")

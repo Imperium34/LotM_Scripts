@@ -37,6 +37,7 @@ Kullanim:
                                   yeniden Tools/Schemas'a koy (yedekler) ve denetle
     sablon.py 86                  (varsayilan antigravity + gemini-4-neon-high; Tarot bolumunde uyarir)
     sablon.py 86 --motor claude   (opus[1m]; LOTM_SABLON_MODEL)
+    sablon.py 86 --motor codex    (gpt-6.3-astra; LOTM_SABLON_CODEX_MODEL)
     sablon.py 86 --motor antigravity --deneme
                                   agy ile uret (LOTM_AGY_MODEL ya da --model), Reports/sablon/Ch_86-antigravity/'e
                                   yaz, sablon_denetle calistir; Tools/Schemas'a dokunmaz. agy dosya yazamadigi
@@ -80,7 +81,7 @@ ONCE = Path(os.environ.get("LOTM_ONCE_RAPOR") or BETIKLER / "Reports" / "once")
 RAPOR = Path(os.environ.get("LOTM_SABLON_RAPOR") or BETIKLER / "Reports" / "sablon")
 BECERI_PARCALARI = ("SKILL", "sartname", "sohbet_ciktilari")
 
-# Antigravity ve web sohbeti ciktiyi cevapta bu isaretlerle verir.
+# Antigravity, codex ve web sohbeti ciktiyi cevapta bu isaretlerle verir.
 DOSYA_ISARETI = "===== DOSYA: {} ====="
 SOHBET_ISARETI = "===== SOHBET ====="
 GIRDI_ISARETI = "===== GİRDİ: {} ====="
@@ -105,10 +106,9 @@ MANUEL_EKLER = {
 }
 
 
-# 7 Ara: Neon (araclarla) 121'de Carbon duzeyinde, ~16 dk. Varsayilan sablon motoru antigravity +
+# 7 Ara: Neon (araclarla) 121'de Carbon duzeyinde, ~16 dk. On ayarsiz sablon motoru antigravity +
 # Neon; Tarot toplantisi gibi agir bolumlerde Neon cagrilmadan once uyarir (Claude/Carbon secilebilsin).
-SABLON_VARSAYILAN_MOTOR = "antigravity"
-SABLON_AGY_MODEL = os.environ.get("LOTM_SABLON_AGY_MODEL", "gemini-4-neon-high")
+# (27 Ara: motor motorlar.py'nin on ayarindan, model motorlar.sablon_modeli'nden gelir.)
 TAROT_KOD_ADLARI = ("愚者", "正义", "倒吊人")
 TAROT_ESIK = 6  # 93/94/113/114 toplantilari 15+, 115/118 6-10, siradan bolumler 0-5
 
@@ -343,13 +343,21 @@ def istem_kur(no: int, klasor: Path, liste: list, beceri: list[Path] | None = No
             f"   {teslim_bicimi}")
         teslim_2 = "2. Sohbet kısmı yalnız şu başlıkları, bu sırayla ve aynen taşır;"
         komut_notu = ""
-        if not manuel and izinler is None:
+        if not manuel and motor == "antigravity" and izinler is None:
             izinler = agy_izinleri(klasor)
         komutlar = [m.group(1) for i in izinler or () if (m := re.fullmatch(r"command\((.+)\)", str(i)))]
         if manuel:
             ara_notu = "Aşağıdaki eklerde gerektiğinde ilgili kısımlara başvur"
             bolum_notu = ("Taramayı bu eklerle yap. Kılavuzlarda geçen yerel dosya yollarını ve kabuk komutlarını "
                           "kullanma. Bulunamayan girdileri tarama makbuzunda belirt.")
+        elif motor == "codex":
+            ara_notu = "Tamamını okuma; gerektiğinde `rg -n` ya da `grep -n` ile ara ve ilgili kısmı oku"
+            bolum_notu = (
+                "Kum havuzu salt okunur: kabuk komutlarını yalnız okumak ve aramak için kullan. "
+                f"Başka bir bölümün metni gerekirse `Source/` dosyalarını açma (Çince gb18030'dur); "
+                f"`python3 -B {BETIKLER / 'bolum.py'} <no> --zh --tr` (ya da `--zh --en`) kullan "
+                f"(sözlük araması için `python3 -B {BETIKLER / 'sozluk_ara.py'} <sorgu>`). "
+                "Bu iş tek görevdir: AGENTS.md'deki devir notu adımlarını uygulama.")
         elif komutlar:
             ara_notu = ("Tamamını okuma; gerektiğinde `grep -n` ile ara ve ilgili kısmı dosya okuma "
                         "aracıyla oku")
@@ -788,20 +796,19 @@ def _eylem_uret(a: argparse.Namespace, klasor: Path) -> int:
 
 
 def _uret_dosyasiz(a: argparse.Namespace, klasor: Path, istem: str, motor: str, kurulu: dict) -> int:
-    """antigravity: arac izni yok, dosya yazamaz; cikti cevapta isaretli gelir."""
-    no = a.no
-    if a.model:
-        os.environ["LOTM_AGY_MODEL"] = a.model
-    model = os.environ.get("LOTM_AGY_MODEL") or "(agy varsayilani)"
+    """antigravity / codex: dosya yazmaz; cikti cevapta isaretli gelir."""
+    no, model = a.no, a.model
+    agy = motor == "antigravity"
     (klasor / "oturum.txt").unlink(missing_ok=True)
     print(f"sablon: {motor} ({model}) ... uzun surebilir", flush=True)
     t0 = time.monotonic()
-    izinler = agy_izinleri(klasor)
+    izinler = agy_izinleri(klasor) if agy else []
     ayarlar = {"permissions": {"allow": izinler}} if izinler else None
     if izinler:
         print("  agy izinleri (yalniz bu oturum): " + ", ".join(izinler), flush=True)
-    s = M.calistir(istem, motor, sure=a.sure, cwd=KOK, gecici=klasor / ".sablon",
-                   agy_dosya_okur=True, agy_ayarlar=ayarlar)
+    # codex git deposu olmayan klasorde (KOK) calismaz; salt okunur kum havuzu her yeri okur.
+    s = M.calistir(istem, motor, sure=a.sure, cwd=KOK if agy else BETIKLER, gecici=klasor / ".sablon",
+                   agy_dosya_okur=agy, agy_ayarlar=ayarlar, motor_model=model)
     gecen = int(time.monotonic() - t0)
     print(f"sablon: bitti ({gecen // 60} dk {gecen % 60} sn)", flush=True)
     if not s.ok:
@@ -846,10 +853,10 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
     ap.add_argument(
         "--model", default=None,
         help="claude: varsayilan opus[1m] (LOTM_SABLON_MODEL), girdiler ~150k jeton; "
-             "antigravity: LOTM_AGY_MODEL (or. agy models listesindeki ad)",
+             "antigravity: agy models listesindeki ad; codex: gpt-6.3-astra (LOTM_SABLON_CODEX_MODEL)",
     )
     ap.add_argument("--motor", default=None, choices=list(M.MOTORLAR),
-                    help="antigravity (varsayilan, Neon; LOTM_MOTOR_SABLON) ya da claude; codex desteklenmez")
+                    help="varsayilan: on ayar (./calistir.sh motor) ya da antigravity; LOTM_MOTOR_SABLON")
     ap.add_argument("--deneme", action="store_true",
                     help="Reports/sablon/Ch_N-<motor>/'e yaz, denetle; Tools/Schemas'a dokunma")
     ap.add_argument("--tarot-tamam", action="store_true",
@@ -874,14 +881,8 @@ def _arguman_cozumle(argv=None) -> argparse.Namespace:
         return a
     if (a.motor or a.deneme) and (a.eylem or a.kararlar or a.kopyala):
         ap.error("--motor / --deneme yalniz sablon uretirken kullanilir")
-    if (a.motor or os.environ.get("LOTM_MOTOR_SABLON")) == "codex":
-        ap.error("codex sablon icin desteklenmiyor (dosya okuma/yazma izni yok)")
-    secim = a.motor or os.environ.get("LOTM_MOTOR_SABLON") or SABLON_VARSAYILAN_MOTOR
-    a.motor = M.motor_sec("sablon", {"sablon": secim})
-    if a.motor == "claude" and not a.model:
-        a.model = os.environ.get("LOTM_SABLON_MODEL", "opus[1m]")
-    if a.motor == "antigravity" and not a.model:
-        a.model = SABLON_AGY_MODEL
+    a.motor = M.motor_sec("sablon", {"sablon": a.motor})
+    a.model = a.model or M.sablon_modeli(a.motor)
     return a
 
 
