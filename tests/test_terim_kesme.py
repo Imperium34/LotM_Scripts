@@ -83,6 +83,8 @@ def test_bilesik_turu():
     assert L.bilesik_turu("Kızıl Eldivenler") == "cogul"
     assert L.bilesik_turu("Aslî Kale") == "duz"
     assert L.bilesik_turu("Naaş Toplayıcı") == "duz"
+    for ad in ("Sükûnet İlacı", "Pîr Ağacı", "Bereket Burcu", "Şafak Kılıcı"):
+        assert L.bilesik_turu(ad) == "iyelik"
     assert L.bilesik_turu("Kara Zırhlı", ["Zırhlı"]) == "duz"
     assert L.bilesik_turu("Kâhin Yolu") == "iyelik"
     assert L.bilesik_turu("Soytarı Efendi", ["Efendi"]) == "duz"

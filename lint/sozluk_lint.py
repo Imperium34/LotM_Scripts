@@ -620,6 +620,10 @@ _KOK_DISI = re.compile(rf"(?:l[ae]r|l[{_H}]k)$")
 # (Naaş Toplayıcı). -lı/-li sıfatları yazımdan ayrılamaz (Kara Zırhlı ama
 # Kâhin Yolu, İlahın Eli): onlar terim_kesme.iyelik_degil listesinde.
 _IYELIK_DEGIL_SON = re.compile(rf"[cç][{_H}]$")
+# -cı ile bittiği hâlde ç'li adın iyeliği olan son sözcükler: ilaç -> İlacı
+# (Sükûnet İlacının, Şafak Kılıcına). Yapım eki değiller, kesme almazlar.
+_IYELIK_CI = {"Ağacı", "Amacı", "Borcu", "Burcu", "Gücü", "Haçı", "İlacı",
+              "İnancı", "Kılıcı", "Sonucu", "Tacı", "Ucu"}
 
 
 def kesme_kokleri(kurallar, sozluk_yolu=None) -> list[str]:
@@ -651,7 +655,7 @@ def bilesik_turu(ad: str, iyelik_degil=()) -> str:
     if re.search(r"l[ae]r$", son):
         return "cogul"
     if re.search(rf"[{_H}]$", son) and son not in set(iyelik_degil) \
-            and not _IYELIK_DEGIL_SON.search(son):
+            and (son in _IYELIK_CI or not _IYELIK_DEGIL_SON.search(son)):
         return "iyelik"
     return "duz"
 
