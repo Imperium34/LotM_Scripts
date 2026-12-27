@@ -147,6 +147,7 @@ VARSAYILAN_SEVIYE = {
     "okuma": "yuksek",
     "okuma2": "orta",
     "donem": "orta",
+    "koku": "orta",
     "sadakat": "orta",
     "sadakat2": "orta",
     "zh": "orta",
@@ -165,6 +166,7 @@ VARSAYILAN_MOTOR = {
     "okuma": "claude",
     "okuma2": "codex",
     "donem": "codex",
+    "koku": "codex",
     "sadakat": "codex",
     "sadakat2": "antigravity",
     "zh": "antigravity",
@@ -183,17 +185,17 @@ VARSAYILAN_MOTOR = {
 ONAYARLAR = {
     "claude": {
         "sablon": "claude", "cevir": "antigravity", "okuma": "codex", "okuma2": "claude",
-        "donem": "codex", "duzeltme": "codex", "sadakat": "codex", "sadakat2": "antigravity",
+        "koku": "codex", "donem": "codex", "duzeltme": "codex", "sadakat": "codex", "sadakat2": "antigravity",
         "zh": "antigravity", "triyaj": "codex", "birlestir": "codex", "ses_ayari": "claude",
     },
     "codex": {
         "sablon": "codex", "cevir": "antigravity", "okuma": "claude", "okuma2": "codex",
-        "donem": "claude", "duzeltme": "antigravity", "sadakat": "codex", "sadakat2": "antigravity",
+        "koku": "codex", "donem": "claude", "duzeltme": "antigravity", "sadakat": "codex", "sadakat2": "antigravity",
         "zh": "antigravity", "triyaj": "claude", "birlestir": "claude", "ses_ayari": "claude",
     },
     "antigravity": {
         "sablon": "antigravity", "cevir": "claude", "okuma": "antigravity", "okuma2": "codex",
-        "donem": "codex", "duzeltme": "codex", "sadakat": "codex", "sadakat2": "antigravity",
+        "koku": "codex", "donem": "codex", "duzeltme": "codex", "sadakat": "codex", "sadakat2": "antigravity",
         "zh": "antigravity", "triyaj": "claude", "birlestir": "claude", "ses_ayari": "claude",
     },
 }
@@ -668,7 +670,7 @@ def etiket_oku(cikti: Path) -> str:
 
 ADIM_ADLARI = {
     "sablon": "Şablon", "cevir": "Çeviri", "okuma": "Okuma", "okuma2": "Okuma (ikinci)",
-    "donem": "Dönem", "ses_ayari": "Ses ayarı", "sadakat": "Sadakat", "sadakat2": "Sadakat (ikinci)",
+    "koku": "Çeviri kokusu", "donem": "Dönem", "ses_ayari": "Ses ayarı", "sadakat": "Sadakat", "sadakat2": "Sadakat (ikinci)",
     "zh": "Çince denetimi", "duzeltme": "Düzeltme", "triyaj": "Triyaj", "birlestir": "Birleştirme",
 }
 

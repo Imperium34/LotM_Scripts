@@ -70,6 +70,8 @@ Kullanim:
     sonra.py 61 --otomatik --donem-yok donem uyumu gecisini atla (7 Kas'tan beri varsayilan
                                        acik; LOTM_DONEM=0 ayni): 1b_donem_girdi.md ->
                                        1b_donem_cikti.md, aday listesi donem_denetle.py'den;
+    sonra.py 61 --otomatik --koku-yok  ceviri kokusu okumasini atla (varsayilan acik;
+                                       LOTM_KOKU=0 ayni; koku.py): 1d_koku_*.md
                                        bulgular birlestirmede KARAR
 """
 
@@ -94,6 +96,7 @@ sys.path.insert(0, str(BETIKLER))
 KOK = Path(os.environ.get("LOTM_KOK") or BETIKLER.parent)
 import lotm  # noqa: E402  (ortak: yedek_klasoru, bolum_listesi, cekirdek_istem)
 from karar_yazimi import karar_yazimi, madde_anahtari, degistir, otomatik_yaz  # noqa: E402
+import koku  # noqa: E402  (ceviri kokusu gecisi)
 import motorlar  # noqa: E402
 import okuma_onerisi  # noqa: E402  (sadakat okuma onerilerini tartar)
 import yanki  # noqa: E402  (Yanki Defteri: ayristirma + secim tek yerde)
@@ -124,12 +127,16 @@ ISTEM = {
     "triyaj": "zincir-okuma-istemi.md",
     "birlestir": "lotm_birlestirme.md",
     "donem": "lotm_donem_denetimi.md",
+    "koku": koku.ISTEM,
 }
 MODEL_ADIMLARI = ("okuma", "sadakat", "duzeltme", "triyaj", "birlestir")
 # Donem uyumu (4 Kas; 7 Kas'tan beri varsayilan acik): cagdas sozcukler
 # Viktorya/gotik dokuda. Okumadan sonra ayri bir gecis olarak girer;
 # --donem-yok ya da LOTM_DONEM=0 modeli ve birleştirmedeki dönem bloğunu kapatır.
 DONEM = os.environ.get("LOTM_DONEM", "1") not in ("", "0")
+# Ceviri kokusu (28 Ara, koku.py): Turkceyi kaynaksiz okuyan kucuk gecis. Onerilerini
+# sadakat Cinceye gore tartar. --koku-yok ya da LOTM_KOKU=0 kapatir.
+KOKU = os.environ.get("LOTM_KOKU", "1") not in ("", "0")
 # Sicil ayari (ses_ayari.py: donem tabani + gotik doruklar). Kendi kendini
 # kapilar: donem hedefin ustundeyse ve doruk butcesi harcanmissa sifir cagri,
 # 5_birlestir'e hicbir sey girmez. --ses-ayari-yok ya da LOTM_SES_AYARI=0 kapatir.
@@ -231,8 +238,8 @@ def paralel_sayisi(deger, bolum_sayisi: int) -> tuple:
 # ayni anda kosar. Bagimlilik: sadakat girdisi okumanin (iki okuyucunun da)
 # SADAKAT? satirlarini tasir, birlestir hepsini okur; donem, ses_ayari doruk,
 # duzeltme ve triyaj hicbir gecisin ciktisini okumaz. Yani iki dalga:
-#   1) okuma (+ikinci okuyucu), donem, ses_ayari, duzeltme, triyaj
-#   2) okuma bitince sadakat partileri (+ikinci okuyucu); 1'in kalanlari surer
+#   1) okuma (+ikinci okuyucu), koku, donem, ses_ayari, duzeltme, triyaj
+#   2) okuma ve koku bitince sadakat partileri (+ikinci okuyucu); 1'in kalanlari surer
 # sonra birlestir. Girdi/cikti dosyalari ve birlestirme aynidir; yalniz cagri
 # sirasi ve gunlukteki satir sirasi degisir. 'oto': tek bolumde 4, coklu
 # paralel kipin alt surecinde 2 (3 bolum x 2 = en cok 6 cagri). 1 = eskisi gibi
@@ -1624,6 +1631,16 @@ class Bolum:
                 "metindeki [BELİRSİZ]/[ÖNERİ] sayısıyla uyuşmuyorsa bunu Bilgi olarak yazın.\n"
                 + yol.read_text(encoding="utf-8").strip() + "\n</cevirmen_durum_notu>\n\n")
 
+    # -- koku (ceviri kokusu; istege bagli)
+    def koku(self) -> list:
+        """Yalniz Turkce bolum: sablon, defter ve kaynak verilmez, okur gibi okusun."""
+        girdi, cikti = self.klasor / "1d_koku_girdi.md", self.klasor / "1d_koku_cikti.md"
+        govde = front_matter_ayir(self.dosya.read_text(encoding="utf-8")).strip()
+        if cikti.exists() and not koku.gecerli(cikti.read_text(encoding="utf-8")):
+            cikti.unlink()  # bicimsiz cevap: yeniden kosulsun
+        yaz_degisirse(girdi, f"{istem('koku')}\n\n---\n\n<bolum>\n{govde}\n</bolum>\n")
+        return [(girdi, cikti)]
+
     # -- donem (istege bagli)
     def donem(self) -> list:
         """Donem uyumu gecisi: bolum + sablon + betik adaylari (donem_denetle.py)."""
@@ -1681,7 +1698,7 @@ class Bolum:
         return ciftler, f"taban: {taban_not}; doruk: {doruk_not}"
 
     # -- sadakat
-    def sadakat(self, okuma_dosyalari: list[Path]) -> tuple:
+    def sadakat(self, okuma_dosyalari: list[Path], koku_cikti: Path | None = None) -> tuple:
         sys.path.insert(0, str(BETIKLER / "harita"))
         from gruplar import gruplar as _gruplar  # bolum.py'nin ¶ duzeni
 
@@ -1700,8 +1717,9 @@ class Bolum:
                 yerli.setdefault(k, []).append(s)
 
         oneriler, oneri_yeri = [], {}
-        if self.okuma_onerisi and okuma_dosyalari:
-            oneriler = okuma_onerisi.oneriler(okuma_dosyalari, self.dosya.read_text(encoding="utf-8"), self.no)
+        if self.okuma_onerisi and (okuma_dosyalari or koku_cikti):
+            oneriler = okuma_onerisi.oneriler(okuma_dosyalari, self.dosya.read_text(encoding="utf-8"), self.no,
+                                              koku_cikti)
             oneri_yeri = {o["id"]: grup_bul(o, gruplar, bloklar) for o in oneriler}
 
         partiler = partile(gruplar, self.parti_boyu)
@@ -1785,7 +1803,8 @@ class Bolum:
 
     # -- birlestir
     def birlestir(self, sadakat_ciktilari: list[Path] | None = None,
-                  okuma_dosyalari: list[Path] | None = None, *, donem=True, ses_ayari=True) -> list:
+                  okuma_dosyalari: list[Path] | None = None, *, donem=True, ses_ayari=True,
+                  koku_cikti: Path | None = None) -> list:
         """Butun gecislerin bulgulari tek listeye: KESIN / KARAR / SABLON / ELE + bilgi."""
         k = self.klasor
 
@@ -1835,7 +1854,7 @@ class Bolum:
         m2 = re.search(r"(?:^|\n)[ \t]*(?:#{1,4}[ \t]+)?\*{0,2}\(2\)", duz[arama_bas:])
         dokum = duz[arama_bas + m2.start():].lstrip() if m2 else duz
         oneriler = (okuma_onerisi.oneriler([p for p in okuma_dosyalari if p.exists()],
-                                           self.dosya.read_text(encoding="utf-8"), self.no)
+                                           self.dosya.read_text(encoding="utf-8"), self.no, koku_cikti)
                     if self.okuma_onerisi else [])
         metin = (
             f"{istem('birlestir')}\n\n---\n\n"
@@ -1853,6 +1872,16 @@ class Bolum:
             f"<duzeltme_dokum>\n{dokum}\n</duzeltme_dokum>\n\n"
             f"<triyaj>\n{oku('4_triyaj_cikti.md')}\n</triyaj>\n"
         )
+        if koku_cikti is not None and koku_cikti.exists():
+            metin += (
+                "\n<koku>\n"
+                "Çeviri kokusu geçişi: bölümü kaynaksız, yalnız Türkçe okuyan editörün bulguları "
+                "(✗ / ✓ / G: gerekçe / P: 3 en ağır). Üslup bulgularıdır: deftere açıkça uymadıkça KARAR, "
+                f"`kaynak` [\"koku\"], `kural` `{koku.KURAL}`. Okumayla aynı yeri aynı biçimde düzeltiyorsa tek "
+                "madde olur, `kaynak` [\"okuma\", \"koku\"]. `<okuma_onerileri>`'nde `koku` kurallı olanların "
+                "sadakat hükmü de geçerlidir: ORTAK ve AYKIRI okuma maddelerindeki gibi işlenir, yalnız "
+                "`kaynak`'ta `okuma` yerine `koku` yazılır.\n\n"
+                f"{koku_cikti.read_text(encoding='utf-8').strip()}\n</koku>\n")
         if donem and (k / "1b_donem_cikti.md").exists():
             metin += (
                 "\n<donem>\n"
@@ -2227,7 +2256,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Bolum sonrasi denetim hatti.")
     ap.add_argument("no", metavar="BOLUM",
                     help="bolum numarasi, aralik ya da liste: 61, 61-64, 61,63,70-72")
-    ap.add_argument("--otomatik", nargs="*", choices=MODEL_ADIMLARI + ("donem", "ses_ayari"), metavar="ADIM",
+    ap.add_argument("--otomatik", nargs="*", choices=MODEL_ADIMLARI + ("koku", "donem", "ses_ayari"), metavar="ADIM",
                     help="eksik/eskimis ciktilari claude -p ile uret; adim verilmezse hepsi")
     ap.add_argument("--kararlar", action="store_true",
                     help="5_inceleme.md'de isaretlenen kararlari uygula, 'hep'leri deftere yaz")
@@ -2265,6 +2294,8 @@ def main(argv=None) -> int:
     ap.add_argument("--okuma-onerisi-kiyas", action="store_true",
                     help="--okuma-onerisi + ayni bolumde onerileri gormeyen sadakat ve birlestirme; "
                          "fark Ch_N/kiyas/KIYAS.md'de (LOTM_OKUMA_ONERISI=kiyas)")
+    ap.add_argument("--koku-yok", action="store_true",
+                    help="ceviri kokusu okumasini atla (LOTM_KOKU=0 ayni)")
     ap.add_argument("--donem", action="store_true",
                     help="donem uyumu gecisini ekle (varsayilan zaten acik; LOTM_DONEM=0 iken acar)")
     ap.add_argument("--donem-yok", action="store_true",
@@ -2320,8 +2351,8 @@ def main(argv=None) -> int:
     motor_secimleri = {}
     for m in a.motor:
         adim, _, mt = m.partition("=")
-        if adim not in MODEL_ADIMLARI + ("donem", "ses_ayari", "sadakat2", "okuma2") or mt not in MOTORLAR:
-            ap.error(f"--motor {m}: adim {MODEL_ADIMLARI + ('donem', 'ses_ayari', 'sadakat2', 'okuma2')}, motor {MOTORLAR}")
+        if adim not in MODEL_ADIMLARI + ("koku", "donem", "ses_ayari", "sadakat2", "okuma2") or mt not in MOTORLAR:
+            ap.error(f"--motor {m}: adim {MODEL_ADIMLARI + ('koku', 'donem', 'ses_ayari', 'sadakat2', 'okuma2')}, motor {MOTORLAR}")
         motor_secimleri[adim] = mt
 
     if a.inceleme_yenile:
@@ -2362,18 +2393,20 @@ def main(argv=None) -> int:
             print("\n" + mo)
         return 0
 
-    otomatik = None if a.otomatik is None else (a.otomatik or list(MODEL_ADIMLARI) + ["donem", "ses_ayari"])
+    otomatik = None if a.otomatik is None else (a.otomatik or list(MODEL_ADIMLARI) + ["koku", "donem", "ses_ayari"])
     a.sadece_girdi = False
     cift = cift_acik(a.cift_sadakat, a.tek_sadakat, otomatik, CIFT)
     cift_okuma = cift_acik(a.cift_okuma, a.tek_okuma, otomatik, CIFT_OKUMA)
     donem_etkin = donem_acik(a.donem, a.donem_yok, a.otomatik)
+    koku_etkin = not a.koku_yok and (KOKU or "koku" in (a.otomatik or []))
     ses_ayari_etkin = ses_ayari_acik(a.ses_ayari, a.ses_ayari_yok, a.otomatik)
     # Sadakat motoru bir kez secilir: codex/agy yoksa uyari her bolumde tekrarlanmasin.
     if (otomatik or cift) and "sadakat" not in motor_secimleri:
         motor_secimleri["sadakat"] = motor_sec("sadakat")
     if otomatik and not a.kararlar:
         gereken_adimlar = [ad for ad in otomatik
-                           if (ad != "donem" or donem_etkin) and (ad != "ses_ayari" or ses_ayari_etkin)]
+                           if (ad != "donem" or donem_etkin) and (ad != "ses_ayari" or ses_ayari_etkin)
+                           and (ad != "koku" or koku_etkin)]
         gereken_motorlar = {motor_sec(ad, motor_secimleri) for ad in gereken_adimlar}
         if "sadakat" in gereken_adimlar and cift:
             gereken_motorlar.add(ikinci_motor(motor_sec("sadakat", motor_secimleri), motor_secimleri))
@@ -2389,7 +2422,8 @@ def main(argv=None) -> int:
             cift = cift_acik(a.cift_sadakat, a.tek_sadakat, otomatik, CIFT)
             cift_okuma = cift_acik(a.cift_okuma, a.tek_okuma, otomatik, CIFT_OKUMA)
     ayar = dict(otomatik=otomatik, motor_secimleri=motor_secimleri,
-                cift=cift, donem=donem_etkin, ses_ayari=ses_ayari_etkin, cift_okuma=cift_okuma)
+                cift=cift, donem=donem_etkin, ses_ayari=ses_ayari_etkin, cift_okuma=cift_okuma,
+                koku_acik=koku_etkin)
 
     if len(nolar) == 1:
         k, kisa = bolum_isle(nolar[0], a, **ayar)
@@ -2595,7 +2629,7 @@ def paralel_kos(nolar: list, a, argv: list) -> int:
 
 
 def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: bool,
-               ses_ayari: bool = False, cift_okuma: bool = False) -> tuple:
+               ses_ayari: bool = False, cift_okuma: bool = False, koku_acik: bool = False) -> tuple:
     """Tek bolumun hatti. (cikis kodu, coklu kip icin tek satir ozet)."""
     b = Bolum(no, a.parti_boyu,
               tuple(int(x) for x in re.findall(r"\d+", a.yanki)))
@@ -2661,6 +2695,8 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
     adimlar = list(MODEL_ADIMLARI)
     if donem:
         adimlar.insert(1, "donem")
+    if koku_acik:
+        adimlar.insert(1, "koku")
     if ses_ayari:
         adimlar.insert(adimlar.index("sadakat"), "ses_ayari")
     sonuc, notlar, hata_var = {}, {}, False
@@ -2685,10 +2721,19 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
     try:
         for adim in sira:
             if adim == "sadakat":
-                basarisiz_ciktilar |= cagrilar.bekle({"okuma"})
+                basarisiz_ciktilar |= cagrilar.bekle({"okuma", "koku"})
                 hazir_okumalar = [c for g, c in sonuc["okuma"]
                                   if c not in basarisiz_ciktilar and durum(g, c) == "TAMAM"]
-                ciftler, notlar["sadakat"] = b.sadakat(hazir_okumalar)
+                koku_arg = {}
+                if koku_acik:
+                    g, c = sonuc["koku"][0]
+                    koku_metni = c.read_text(encoding="utf-8") if c.exists() else ""
+                    if c not in basarisiz_ciktilar and durum(g, c) == "TAMAM" and not koku.gecerli(koku_metni):
+                        notlar["koku"] = "HATA: cikti bicimi okunamadi; ayni komut bu gecisi yeniden kosar"
+                        basarisiz_ciktilar.add(c)
+                    if c not in basarisiz_ciktilar and durum(g, c) == "TAMAM":
+                        koku_arg = {"koku_cikti": c}
+                ciftler, notlar["sadakat"] = b.sadakat(hazir_okumalar, **koku_arg)
             elif adim == "ses_ayari":
                 ciftler, notlar["ses_ayari"] = b.ses_ayari()
             elif adim == "birlestir":
@@ -2704,7 +2749,7 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
                     notlar[adim] = "onceki gecisler bitince (ve guncel olunca) kurulur"
                     continue
                 ciftler = b.birlestir([c for _, c in sonuc["sadakat"]], [c for _, c in sonuc["okuma"]],
-                                      donem=donem, ses_ayari=ses_ayari)
+                                      donem=donem, ses_ayari=ses_ayari, **koku_arg)
             else:
                 ciftler = getattr(b, adim)()
             if adim == "sadakat" and cift:
@@ -2738,7 +2783,8 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
                     okuma_onerisi.kiyas_klasoru_kur(b.klasor, kor.klasor)
                     kor_birlestir = kor.birlestir(
                         [c for _, c in kor_sadakat], [kor.klasor / c.name for _, c in sonuc["okuma"]],
-                        donem=donem, ses_ayari=ses_ayari)
+                        donem=donem, ses_ayari=ses_ayari,
+                        **({"koku_cikti": kor.klasor / "1d_koku_cikti.md"} if koku_arg else {}))
                     kiyas_ekle("birlestir", kor_birlestir)
             if adim == "birlestir":
                 basarisiz_ciktilar |= cagrilar.bekle({"birlestir"})

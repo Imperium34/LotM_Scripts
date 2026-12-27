@@ -25,6 +25,17 @@ def test_cakisan_ve_bozuk_maddeler_hedef_sifirken_de_sorulur():
     assert V.sec(METIN, d, 0) == [2]
 
 
+def test_gotik_sozcuk_ya_da_ikileme_eksilten_madde_hep_sorulur():
+    metin = "Marazî bir ışık vardı.\n\nXio aval aval baktı.\n\nKapı kapandı.\n"
+    d = [madde("Marazî bir ışık", "Soluk bir ışık"), madde("aval aval baktı", "şaşkın şaşkın baktı"),
+         madde("Kapı kapandı", "Kapı örtüldü")]
+    assert V.sec(metin, d, 0) == [2]
+    assert not V.imge_kaybi("Marazî bir ışık", "Marazî, soluk bir ışık")
+    # «alacalı» yalnız Tarot masasında korunur.
+    assert V.imge_kaybi("alacalı uzun tunç masanın", "rengi atmış uzun tunç masanın")
+    assert not V.imge_kaybi("sönük ve alacalı", "sönük ve benekli")
+
+
 def test_yalniz_paragraf_bolen_madde_uygulanabilir():
     d = [madde("kapıyı yavaşça açtı ", "kapıyı yavaşça açtı\n\n", kural="düzeltme §2.2a")]
     assert V.sec(METIN, d, 0) == [0]

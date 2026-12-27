@@ -15,7 +15,7 @@ import re
 HEP_SOR = 4.0
 
 AILE_PUANI = {"triyaj": 4.0, "okuma 1.5": 4.0, "okuma 1.7": 2.0, "okuma 1.11": 2.0,
-              "ses_ayari": 2.0, "sadakat C": 1.0, "sadakat D": 1.0, "okuma 1.2": 1.0,
+              "ses_ayari": 2.0, "koku": 2.0, "sadakat C": 1.0, "sadakat D": 1.0, "okuma 1.2": 1.0,
               "okuma 1.3": 1.0, "okuma 1.6": 1.0, "dönem D.2": 1.0}
 
 SECENEK = re.compile(r"seçenek:[^;.]*|aynı yere dokunur", re.I)
@@ -27,6 +27,18 @@ ITIRAZ = re.compile(
     r"düzleştir|sil(?:iyor|er)|harcanmış|doğur|\bama\b|\boysa\b|"
     r"istiyor|istemez|istediği|yasakl|açıkça|sabitle|kaydeder|öngörüyor|ayırıyor|\bise\b|diyor|"  # şablon tersini istiyor
     r"emin değil|olabilir", re.I)
+
+
+# Gotik ve ses sözcükleri: silen ya da sadeleştiren madde hep sorulur (kullanıcı, 27 Ara).
+IMGE = re.compile(r"\b(?:maraz|meşum|hastalıklı|ufunet|zulmet|heyûlâ|peçele|berzah|kesif|bön|aval)\w*|\balacalı(?=[^.!?]{0,20}\b(?:tunç|masa))", re.I)
+IKILEME = re.compile(r"\b(\w{3,}) \1\b", re.I)
+
+
+def imge_kaybi(eski: str, yeni: str) -> bool:
+    """Yeni metin bir gotik sözcüğü ya da ikilemeyi («bön bön») eksiltiyor mu?"""
+    from collections import Counter
+    return any(Counter(m.lower() for m in d.findall(eski or "")) - Counter(m.lower() for m in d.findall(yeni or ""))
+               for d in (IMGE, IKILEME))
 
 
 def itiraz(neden: str) -> str | None:
@@ -84,6 +96,8 @@ def sec(govde: str, duzeltmeler: list, hedef: int) -> list:
             return True
         # Yalnız paragraf bölen madde (sonuna boş satır ekler) bozuk sayılmaz.
         if d["eski"].strip() != d["yeni"].strip() and S.bozuk_oneri(d["eski"], d["yeni"]):
+            return True
+        if imge_kaybi(d["eski"], d["yeni"]):
             return True
         if SECENEK.search(d.get("neden", "")) or d.get("hakem"):  # hakem: okuma_onerisi.py denemesi
             return True

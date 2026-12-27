@@ -925,7 +925,7 @@ def test_secili_okuyucular_sadakat_ve_birlestirmeye_gider(tmp_path, monkeypatch)
     sadakat_okumalari = []
     monkeypatch.setattr(S.Bolum, "sadakat", lambda self, yollar: ([], sadakat_okumalari.append(yollar)))
     girdi = b.klasor / "5_birlestir_girdi.md"
-    temel = ["60", "--donem-yok", "--ses-ayari-yok"]
+    temel = ["60", "--donem-yok", "--ses-ayari-yok", "--koku-yok"]
     cift = ["--cift-okuma", "--motor", "okuma=claude", "--motor", "okuma2=antigravity"]
 
     assert S.main(temel + cift) == 0

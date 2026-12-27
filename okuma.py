@@ -27,6 +27,8 @@ Kullanim:
     ./calistir.sh okuma 1-20 --otomatik --zh-kontrol-yok   yalniz TR okuma
     ./calistir.sh okuma 1-20 --otomatik --cift-okuma       iki motorla okuma
     ./calistir.sh incele --okuma 1-20            tek inceleme.md'yi tarayicida ac
+    ./calistir.sh okuma 1-20 --koku --otomatik   yalniz ceviri kokusu okumasi (koku.py) + ZH kontrol
+                                                 -> Reports/okuma/koku-1-20/ (incele --okuma koku-1-20)
     ./calistir.sh okuma 1-20 --kararlar [--kuru] isaretlileri butun bolumlere uygula
 """
 
@@ -47,6 +49,7 @@ from urllib.parse import quote
 BETIKLER = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETIKLER))
 
+import koku  # noqa: E402
 import motorlar  # noqa: E402
 import sonra as S  # noqa: E402
 from karar_yazimi import karar_yazimi, madde_anahtari, degistir, otomatik_yaz  # noqa: E402
@@ -55,6 +58,9 @@ from turkce import tr_kucult  # noqa: E402
 RAPOR = Path(os.environ.get("LOTM_OKUMA_RAPOR") or BETIKLER / "Reports" / "okuma")
 ZH_KONTROL_VARSAYILAN = os.environ.get("LOTM_ZH_KONTROL", "1") not in ("", "0")
 UYGULANDI = "uygulandi.json"
+# --koku: okuma istemi yerine ceviri kokusu istemi (koku.py). Onbellek ayri klasorde
+# durur ki ayni bolumun olagan okumasiyla karismasin.
+KOKU = False
 KARARLAR_ISLENDI = "kararlar.json"
 
 ZH_KONTROL_ISTEM = """# Gizemlerin Efendisi — Okuma Sonrası Çince Gerçeklik Kontrolü
@@ -111,6 +117,22 @@ def aralik_etiketi(nolar: list[int]) -> str:
             bas = son = n
     parcalar.append(f"{bas}-{son}" if bas != son else str(bas))
     return ",".join(parcalar)
+
+
+def okuma_adimi() -> str:
+    return "koku" if KOKU else "okuma"
+
+
+def bolum_klasoru(no: int) -> Path:
+    return RAPOR / f"{'Koku' if KOKU else 'Ch'}_{no}"
+
+
+def bicim_gecerli(cikti: str) -> bool:
+    return koku.gecerli(cikti) if KOKU else okuma_bicimi_gecerli(cikti)
+
+
+def ayristir(cikti: str, bolum_metni: str, no: int, motor: str | None = None) -> tuple:
+    return (koku.ayristir if KOKU else okuma_ayristir)(cikti, bolum_metni, no, motor)
 
 
 def zh_kontrol_acik(ac: bool, yok: bool, ortam: bool | None = None) -> bool:
@@ -650,7 +672,7 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
     if not b.dosya.exists():
         print(f"YOK: {b.dosya}")
         return 1, f"YOK: {b.dosya.name}"
-    klasor = RAPOR / f"Ch_{no}"
+    klasor = bolum_klasoru(no)
     klasor.mkdir(parents=True, exist_ok=True)
     bolum_metni = b.dosya.read_text(encoding="utf-8")
 
@@ -667,9 +689,11 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
         f"{b.durum_blogu()}"
         f"<bolum>\n{bolum_metni.rstrip()}\n</bolum>\n"
     )
+    if KOKU:
+        metin = f"{S.istem('koku')}\n\n---\n\n<bolum>\n{S.front_matter_ayir(bolum_metni).strip()}\n</bolum>\n"
     S.yaz_defter_haric(girdi, metin, cikti)
 
-    motor1 = motorlar.motor_sec("okuma", motor_secimleri)
+    motor1 = motorlar.motor_sec(okuma_adimi(), motor_secimleri)
     motor2 = motorlar.ikinci_motor(motor1, motor_secimleri, "okuma") if cift_okuma else None
     hedefler = [(cikti, motor1)]
     if cift_okuma and motor2:
@@ -679,10 +703,10 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
     if otomatik:
         basarisiz = []
         for c_yol, mt in hedefler:
-            ad = "okuma" if c_yol == cikti else "okuma2"
+            ad = okuma_adimi() if c_yol == cikti else "okuma2"
             model_acik = ad in acik or bool(os.environ.get(f"LOTM_MOTOR_{ad.upper()}"))
             if (not S.model_guncel(girdi, c_yol, mt, a.model, acik_motor=model_acik, adim=ad)
-                    or not okuma_bicimi_gecerli(c_yol.read_text(encoding="utf-8"))):
+                    or not bicim_gecerli(c_yol.read_text(encoding="utf-8"))):
                 if not S.yurut(girdi, c_yol, a.model, a.sure, None, mt, adim=ad):
                     basarisiz.append(c_yol.name)
         if basarisiz:
@@ -697,9 +721,9 @@ def bolum_calistir(no: int, a, otomatik: bool, zh_kontrol: bool, cift_okuma: boo
     for c_yol, mt in hedefler:
         gercek_m = motorlar.cikti_motoru(c_yol, "") or motorlar.etiket_oku(c_yol) or mt
         cevap = c_yol.read_text(encoding="utf-8")
-        if not okuma_bicimi_gecerli(cevap):
+        if not bicim_gecerli(cevap):
             return 1, f"HATA: geçersiz okuma çıktısı: {c_yol}"
-        bs, ss, gs = okuma_ayristir(cevap, bolum_metni, no, gercek_m)
+        bs, ss, gs = ayristir(cevap, bolum_metni, no, gercek_m)
         listeler.append((gercek_m, bs, ss, gs))
     bulgular, sadakat, _ = cift_okuma_birlestir(listeler)
 
@@ -739,7 +763,7 @@ def birlesik_inceleme_kur(nolar: list[int], etiket: str, zh_kontrol: bool, cift_
     if isaret.exists() and not (yeniden or kuru):
         return 0, f"donuk: {inceleme} hazir (yeniden kurmak icin --yeniden; kararlar icin --kararlar)"
 
-    motor1 = motorlar.motor_sec("okuma", motor_secimleri)
+    motor1 = motorlar.motor_sec(okuma_adimi(), motor_secimleri)
     motor2 = motorlar.ikinci_motor(motor1, motor_secimleri, "okuma") if cift_okuma else None
 
     tum_uygulanan, tum_karar, tum_bilgi, bekleyen = [], [], [], []
@@ -754,7 +778,7 @@ def birlesik_inceleme_kur(nolar: list[int], etiket: str, zh_kontrol: bool, cift_
         if veri is None:
             tum_bilgi.append({"bolum": no, "p": None, "not": f"bölüm dosyası yok: {b.dosya.name}"})
             continue
-        klasor = RAPOR / f"Ch_{no}"
+        klasor = bolum_klasoru(no)
         girdi, cikti = klasor / "girdi.md", klasor / "cikti.md"
         hedefler = [(cikti, motor1)]
         if cift_okuma and motor2:
@@ -768,9 +792,9 @@ def birlesik_inceleme_kur(nolar: list[int], etiket: str, zh_kontrol: bool, cift_
         for c_yol, mt in hedefler:
             gercek_m = motorlar.cikti_motoru(c_yol, "") or motorlar.etiket_oku(c_yol) or mt
             cevap = c_yol.read_text(encoding="utf-8")
-            if not okuma_bicimi_gecerli(cevap):
+            if not bicim_gecerli(cevap):
                 return 1, f"HATA: geçersiz okuma çıktısı: {c_yol}"
-            bs, ss, gs = okuma_ayristir(cevap, asil, no, gercek_m)
+            bs, ss, gs = ayristir(cevap, asil, no, gercek_m)
             listeler.append((gercek_m, bs, ss, gs))
         bulgular, sadakat, bilgi = cift_okuma_birlestir(listeler)
 
@@ -1022,7 +1046,7 @@ def paralel_kos(nolar: list[int], a, argv: list[str]) -> tuple[int, dict[int, tu
         while bekleyen or kosan:
             while bekleyen and len(kosan) < sinir:
                 no = bekleyen.pop(0)
-                klasor = RAPOR / f"Ch_{no}"
+                klasor = bolum_klasoru(no)
                 klasor.mkdir(parents=True, exist_ok=True)
                 (klasor / "OZET.txt").unlink(missing_ok=True)
                 gunluk = (klasor / "kosu.log").open("w", encoding="utf-8")
@@ -1037,10 +1061,10 @@ def paralel_kos(nolar: list[int], a, argv: list[str]) -> tuple[int, dict[int, tu
                     continue
                 gunluk.close()
                 del kosan[no]
-                oz = RAPOR / f"Ch_{no}" / "OZET.txt"
+                oz = bolum_klasoru(no) / "OZET.txt"
                 kisa = (oz.read_text(encoding="utf-8").strip().split("\t", 1)[-1] if oz.exists()
                         else f"HATA: cikis {p.returncode}, bkz. Ch_{no}/kosu.log")
-                yeni_kota, hiz = S.gunluk_sorunu(RAPOR / f"Ch_{no}" / "kosu.log")
+                yeni_kota, hiz = S.gunluk_sorunu(bolum_klasoru(no) / "kosu.log")
                 if yeni_kota.keys() - kota.keys():
                     kota.update(yeni_kota)
                     ortam["LOTM_KOTA_DOLU"] = ",".join(kota)
@@ -1086,6 +1110,8 @@ def main(argv=None) -> int:
                     help="aday duzeltmeler ve SADAKAT? icin hizali Cince kontrolu (varsayilan acik)")
     ap.add_argument("--zh-kontrol-yok", action="store_true",
                     help="Cince gerceklik kontrolunu atla (LOTM_ZH_KONTROL=0 ayni)")
+    ap.add_argument("--koku", action="store_true",
+                    help="olagan okuma yerine ceviri kokusu okumasi (koku.py); etiket koku-<aralik>")
     ap.add_argument("--cift-okuma", action="store_true",
                     help="okumayi ikinci bir motorla da (varsayilan codex) ayri calistir")
     ap.add_argument("--kesin-yok", action="store_true",
@@ -1105,12 +1131,16 @@ def main(argv=None) -> int:
     ap.add_argument("--dosya", type=Path, default=None,
                     help="--kararlar icin ozel inceleme.md yolu")
     ap.add_argument("--motor", action="append", default=[], metavar="ADIM=MOTOR",
-                    help="adim basina motor: okuma=..., okuma2=..., zh=... (claude|codex|antigravity)")
+                    help="adim basina motor: okuma=..., okuma2=..., koku=..., zh=... (claude|codex|antigravity)")
     ap.add_argument("--model")
     ap.add_argument("--sure", type=int, default=1800)
     ap.add_argument("--paralel", default=os.environ.get("LOTM_PARALEL") or "oto", metavar="N|oto")
     ap.add_argument("--sadece-bolum", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    global KOKU
+    KOKU = a.koku
+    if a.koku and a.cift_okuma:
+        ap.error("--koku tek okuyucuyla calisir")
     if a.kuru and a.bastan:
         ap.error("--kuru ile --bastan birlikte kullanılamaz")
 
@@ -1129,11 +1159,13 @@ def main(argv=None) -> int:
     motor_secimleri = {}
     for m in a.motor:
         adim, _, mt = m.partition("=")
-        if adim not in ("okuma", "okuma2", "zh") or mt not in motorlar.MOTORLAR:
-            ap.error(f"--motor {m}: adim (okuma, okuma2, zh), motor {motorlar.MOTORLAR}")
+        if adim not in ("okuma", "okuma2", "koku", "zh") or mt not in motorlar.MOTORLAR:
+            ap.error(f"--motor {m}: adim (okuma, okuma2, koku, zh), motor {motorlar.MOTORLAR}")
         motor_secimleri[adim] = mt
 
     etiket = a.ad or (a.dosya.parent.name if a.dosya else (aralik_etiketi(nolar) if nolar else a.no))
+    if a.koku and not a.ad and not a.dosya and nolar:
+        etiket = f"koku-{etiket}"
 
     if a.kararlar:
         sonuc = kararlari_isle(etiket, nolar, a.kuru, dosya=a.dosya)
@@ -1141,12 +1173,12 @@ def main(argv=None) -> int:
         return int(sonuc.startswith(("YOK:", "HATA:")))
 
     zh_kontrol = zh_kontrol_acik(a.zh_kontrol, a.zh_kontrol_yok)
-    cift_okuma = a.cift_okuma or S.CIFT_OKUMA
+    cift_okuma = (a.cift_okuma or S.CIFT_OKUMA) and not a.koku
 
     if a.sadece_bolum:
         k, kisa = bolum_calistir(nolar[0], a, a.otomatik, zh_kontrol, cift_okuma, motor_secimleri)
         if os.environ.get("LOTM_OKUMA_COCUK"):
-            (RAPOR / f"Ch_{nolar[0]}" / "OZET.txt").write_text(f"{k}\t{kisa}\n", encoding="utf-8")
+            (bolum_klasoru(nolar[0]) / "OZET.txt").write_text(f"{k}\t{kisa}\n", encoding="utf-8")
         print(kisa)
         return k
 
@@ -1164,12 +1196,12 @@ def main(argv=None) -> int:
         print(f"  inceleme: {RAPOR / etiket / 'inceleme.md'}")
         print(f"  tarayici: ./calistir.sh incele --okuma {etiket}")
         print(f"  kararlar: ./calistir.sh okuma {etiket} --kararlar")
-        print(f"  yeniden:  ./calistir.sh okuma {a.no} --yeniden")
+        print(f"  yeniden:  ./calistir.sh okuma {a.no}{' --koku' if a.koku else ''} --yeniden")
         return 0
 
     if a.bastan:
         for no in nolar:
-            k = RAPOR / f"Ch_{no}"
+            k = bolum_klasoru(no)
             for ad in ("girdi.md", "cikti.md", "zh_girdi.md", "zh_cikti.md"):
                 (k / ad).unlink(missing_ok=True)
                 motorlar.ayar_yolu(k / ad).unlink(missing_ok=True)
@@ -1184,7 +1216,7 @@ def main(argv=None) -> int:
     otomatik = a.otomatik
     motor_yok = False
     if otomatik:
-        gereken = {motorlar.motor_sec("okuma", motor_secimleri)}
+        gereken = {motorlar.motor_sec(okuma_adimi(), motor_secimleri)}
         if cift_okuma:
             gereken.add(motorlar.ikinci_motor(motorlar.motor_sec("okuma", motor_secimleri), motor_secimleri, "okuma"))
         if zh_kontrol:

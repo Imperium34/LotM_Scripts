@@ -15,7 +15,7 @@ BIRLESTIR_EKI = "lotm_birlestirme_okuma_onerisi.md"
 HUKUM = re.compile(r"(?m)^[\s*#>\-]*(O\d+)[\s*]*[—–:-]+[\s*]*(UYGUN|ORTAK|AYKIRI|bu partide değil)", re.I)
 
 
-def oneriler(okuma_dosyalari: list, bolum_metni: str, no: int) -> list:
+def oneriler(okuma_dosyalari: list, bolum_metni: str, no: int, koku_cikti=None) -> list:
     """Okuma çıktılarındaki uygulanabilir öneriler; iki okuyucunun aynı önerisi bir kez."""
     import okuma
     out, gorulen = [], {}
@@ -27,7 +27,13 @@ def oneriler(okuma_dosyalari: list, bolum_metni: str, no: int) -> list:
             gorulen[anahtar] = True
             out.append({"no": b["p"], "x": " ".join(b["eski"].split()), "eski": b["eski"], "yeni": b["yeni"],
                         "kural": b.get("kural", ""), "neden": b.get("neden", "")})
-    out.sort(key=lambda o: o["no"])
+    if koku_cikti is not None:
+        import koku
+        for o in koku.oneriler(koku_cikti, bolum_metni, no):
+            if (o["eski"], o["yeni"]) not in gorulen:
+                gorulen[(o["eski"], o["yeni"])] = True
+                out.append(o)
+    out.sort(key=lambda o: o["no"] or 0)
     for i, o in enumerate(out, 1):
         o["id"] = f"O{i}"
     return out
@@ -124,7 +130,7 @@ def rapor(no: int, metin: str, yeni: dict, kor: dict, sadakat_ciktilari: list, h
     return "\n".join(out) + "\n"
 
 
-KIYASA_KOPYA = ("1_okuma_cikti*.md", "1b_donem_cikti.md", "1c_ses_taban.md", "1c_ses_doruk_cikti.md",
+KIYASA_KOPYA = ("1_okuma_cikti*.md", "1b_donem_cikti.md", "1d_koku_cikti.md", "1c_ses_taban.md", "1c_ses_doruk_cikti.md",
                 "3_duzeltme_cikti.md", "3_duzeltme_fark.diff", "4_triyaj_cikti.md")
 
 

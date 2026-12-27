@@ -898,7 +898,8 @@ Bölüm ve çeviri
   ./calistir.sh sablon A-B [--motor claude] [--kuru|--kontrol]   Şablonları sırayla üret, yeni terimleri karşılaştır
   ./calistir.sh cevir N [--sonra] [--hazirla|--kuru] [--model M]
   ./calistir.sh sonra N|A-B|N,M [--otomatik [adım...]]
-  ./calistir.sh okuma N|A-B|N,M [--otomatik] [--kararlar]
+  ./calistir.sh okuma N|A-B|N,M [--otomatik] [--koku] [--kararlar]
+      --koku: yalnız çeviri kokusu okuması; ardından incele --okuma koku-A-B
   ./calistir.sh incele N|--okuma A-B|--dosya YOL [--tailscale] [--sablonsuz] [--bosta-kapan DK]
       Kararlar, ardından bölümün şablon önerileri. --tailscale: telefondan aç
   ./calistir.sh sayi N|A-B|N,M
