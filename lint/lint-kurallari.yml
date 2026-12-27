@@ -534,6 +534,12 @@ ozel_adlar:
     dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # İt. ünlüyle biter (Cesare'yi/ye)
   Wendy:
     dogru_ekler: ["nin", "ye", "yi", "den", "de"]  # metinden
+  Cesimir:
+    dogru_ekler: ["in", "e", "i", "den", "de"]  # kullanıcı onayı (27 Ara): 'in, 'le
+  Maynard:
+    dogru_ekler: ["ın", "a", "ı", "dan", "da"]  # kullanıcı onayı (27 Ara): 'ın, 'a, 'ı, 'la
+  Darkholme:
+    dogru_ekler: ["un", "a", "u", "dan", "da"]  # kullanıcı onayı (27 Ara): 'un, 'u, 'du
 
 # ---------------------------------------------------------------
 # 5c. EKLENMİŞ SÜS (sonra.py inceleme katmanı; lint bu anahtarı okumaz)
