@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# ============================================================
+#  pre-commit-scripts -- Scripts deposu icin kisa test kapisi.
+#
+#  Kurulum:
+#    ln -sf /home/ali/Projects/LotM/Scripts/kancalar/pre-commit-scripts \
+#           /home/ali/Projects/LotM/Scripts/.git/hooks/pre-commit
+#
+#  Yalnizca commit bir betigi, testi ya da kural dosyasini (.py .sh .yml
+#  .tsv) iceriyorsa calisir; birkac saniye surer.
+#  Butun paket degil, hatasi bolumlere ya da sozluge yazilacak kisimlar:
+#  dosya yazimi, karar uygulama, ceviri kaydi, sozluk/words.md okuma,
+#  kesme ve sapka kurallari, bicim, takvim, sablon, Yanki Defteri, motorlar.
+#  Butun paket icin: ./calistir.sh test
+#
+#  Denetlenen, CALISMA AGACI degil INDEX'tir (commit edilecek olan).
+#  Atlamak icin (bilerek): git commit --no-verify
+# ============================================================
+set -euo pipefail
+
+TESTLER=(
+  atomik_yaz karar_yazimi duzelt kesin_gecis sonra sonra_duzelt cevir numaralandirma
+  sozluk lotm_sozluk kelimeler terim_kesme tamlama de_da sapka turkce
+  bicim_denetle takvim yayim_kapi sablon sablon_denetle yanki motorlar
+)
+
+if git diff --cached --quiet --diff-filter=ACMRD -- '*.py' '*.sh' '*.yml' '*.tsv'; then
+  exit 0
+fi
+
+if ! python3 -c 'import pytest' 2>/dev/null; then
+  printf '\033[31m! testler ATLANDI: pytest yok (pip install pytest)\033[0m\n'
+  exit 0
+fi
+
+gecici=$(mktemp -d)
+trap 'rm -rf "$gecici"' EXIT
+git ls-files -z -- . ':!post_generator' |
+  xargs -0 -r git checkout-index --prefix="$gecici/Scripts/" --
+
+# Git'in kancaya verdigi GIT_* degiskenleri testlerin gecici depolarini bozar.
+unset $(git rev-parse --local-env-vars)
+cd "$gecici/Scripts"
+
+basarisiz=0
+if ! cikti=$(bash -n calistir.sh 2>&1); then
+  basarisiz=1
+  printf '\n\033[31m✗ calistir.sh soz dizimi\033[0m\n%s\n' "$cikti"
+fi
+
+yollar=()
+for t in "${TESTLER[@]}"; do
+  yollar+=("tests/test_$t.py")
+done
+if ! cikti=$(LOTM_BETIKLER="$gecici/Scripts" python3 -m pytest --tb=short \
+  -p no:cacheprovider "${yollar[@]}" 2>&1); then
+  basarisiz=1
+  printf '\n\033[31m✗ testler\033[0m\n%s\n' "$(tail -n 40 <<<"$cikti")"
+fi
+
+if ((basarisiz)); then
+  printf '\n\033[31mcommit durduruldu.\033[0m Duzeltin ve tekrar ekleyin; bilerek '
+  printf 'gecmek icin: git commit --no-verify\n'
+  exit 1
+fi
+printf '\033[32m✓ kisa testler: %s\033[0m\n' "$(tail -n 1 <<<"$cikti" | tr -d '=' | xargs)"
