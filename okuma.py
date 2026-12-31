@@ -144,6 +144,8 @@ def zh_kontrol_acik(ac: bool, yok: bool, ortam: bool | None = None) -> bool:
 
 
 def zh_kontrol_istemi() -> str:
+    if KOKU:
+        return (S.ISTEMLER / koku.ZH_ISTEM).read_text(encoding="utf-8").rstrip()
     yol = os.environ.get("LOTM_ZH_KONTROL_ISTEM")
     if yol and Path(yol).exists():
         return Path(yol).read_text(encoding="utf-8").rstrip()
@@ -501,6 +503,25 @@ def _hizali_baglam(gruplar: dict, bloklar: list[str], p: int, eski: str) -> str:
     return f"hizalama ¶{k}\nZH: {gruplar[k]['ZH']}\nTR: {gruplar[k]['TR']}"
 
 
+def _zh_gruplari(no: int) -> dict:
+    """{¶: ZH}: Türkçesi boş gruplar dahil. _gruplari_yukle onları eler."""
+    sys.path.insert(0, str(BETIKLER / "harita"))
+    from gruplar import gruplar as _gruplar
+    return {k: g["ZH"] for k, g in (_gruplar(no, "tr") or {}).items()
+            if isinstance(g.get("ZH"), str) and g["ZH"].strip()}
+
+
+def _komsu_zh(zhler: dict, gruplar: dict, bloklar: list[str], p: int, eski: str) -> str:
+    """--koku: hizalama bir paragraf kayabildiği için önceki ve sonraki grubun Çincesi."""
+    k = S.grup_bul({"no": p, "x": S.bosluk(eski)}, gruplar, bloklar)
+    if k is None:
+        return ""
+    onceki = max((j for j in zhler if j < k), default=None)
+    sonraki = min((j for j in zhler if j > k), default=None)
+    return "".join(f"\nZH ({ad} grup, ¶{j}): {zhler[j]}"
+                   for ad, j in (("önceki", onceki), ("sonraki", sonraki)) if j is not None)
+
+
 def zh_girdi_kur(no: int, bolum_metni: str, bulgular: list, sadakat: list, yanki: str) -> str | None:
     """Yalniz aday bulgular + SADAKAT? sorulari icin hizali ZH+TR kontrol girdisi."""
     if not bulgular and not sadakat:
@@ -515,15 +536,22 @@ def zh_girdi_kur(no: int, bolum_metni: str, bulgular: list, sadakat: list, yanki
     parcalar = [zh_kontrol_istemi(), "---"]
     if yanki:
         parcalar.append(yanki.rstrip())
+    if KOKU:
+        ses = S.ses_blogu(no, bolum_metni)
+        if ses:
+            parcalar.append(ses)
     if bulgular:
         satirlar = []
+        zhler = _zh_gruplari(no) if KOKU else {}
         for i, d in enumerate(bulgular, 1):
             satirlar.append(
                 f"### M{i} · ¶{d['p']} · {d['kural']}\n"
                 f"✗ {S.tek_satir(d['eski'])}\n"
                 f"✓ {S.tek_satir(d['yeni'])}\n"
-                f"Neden: {d['neden']}\n"
+                + (f"Uygulanınca: {S.tek_satir(koku.cumle(bolum_metni, d['eski'], d['yeni']))}\n" if KOKU else "")
+                + f"Neden: {d['neden']}\n"
                 f"{_hizali_baglam(gruplar, bloklar, d['p'], d['eski'])}"
+                + (_komsu_zh(zhler, gruplar, bloklar, d["p"], d["eski"]) if KOKU else "")
             )
         parcalar.append("<adaylar>\n" + "\n\n".join(satirlar) + "\n</adaylar>")
     else:
@@ -608,6 +636,8 @@ def zh_sonuc_uygula(no: int, bolum_metni: str, bulgular: list, sadakat: list,
         karar = karar.strip().upper()
         zh_not = (sonuc.get("zh_not") or "").strip()
         zh_yeni = (sonuc.get("yeni") or "").strip()
+        if KOKU:
+            d.update(zh_karar=karar, zh_not=zh_not, zh_yeni=zh_yeni)
         if karar == "ONAY":
             if zh_not:
                 d["neden"] = f"{d['neden']} — ZH: {zh_not}"
@@ -818,6 +848,10 @@ def birlesik_inceleme_kur(nolar: list[int], etiket: str, zh_kontrol: bool, cift_
             for s in sadakat:
                 bilgi.append({"bolum": no, "p": s["p"],
                               "not": f"okuma SADAKAT?: «{s['eski'][:90]}» — {s['gerekce']}"})
+
+        if KOKU:
+            bulgular, koru_notlari = koku.sonuclandir(bulgular, asil)
+            bilgi += koru_notlari
 
         # Ayni cumleye birden fazla aday dusuyorsa hicbiri otomatik uygulanmasin.
         eski_say = {}

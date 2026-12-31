@@ -19,6 +19,70 @@ def test_ayristir():
     assert sorular == [] and len(bilgi) == 1 and "2 kez" in bilgi[0]["not"]
 
 
+def test_butun_cumle():
+    b = "Kapı açıldı. Tehlikeyi göz önünde bulundurup sana hak tanıdık. Sustu.\n"
+    assert koku.cumle(b, "göz önünde bulundurup sana hak tanıdık", "göz önünde bulundurularak sana hak tanındı") == (
+        "Tehlikeyi göz önünde bulundurularak sana hak tanındı.")
+    assert koku.cumle(b, "Sustu.", "Bir şey demedi.") == "Bir şey demedi."
+
+
+def test_denetim_duzeltir_ya_da_korur():
+    def d(**k):
+        return {"bolum": 7, "p": 1, "eski": "midesi bulandı", "yeni": "içi kalktı", "neden": "eğreti — ZH uyarı: x", **k}
+
+    metin = "Klein'ın midesi bulandı.\n"
+    kalan, notlar = koku.sonuclandir([
+        d(zh_karar="ONAY", zh_not="", zh_yeni=""),
+        d(zh_karar="UYARI", zh_not="ZH 有点", zh_yeni="midesi biraz bulandı", dikkat="uyarı"),
+        d(zh_karar="RET", zh_not="yankı", zh_yeni="")], metin)
+    assert [x["yeni"] for x in kalan] == ["içi kalktı", "midesi biraz bulandı"]
+    assert "dikkat" not in kalan[1] and "içi kalktı" in kalan[1]["neden"]
+    assert "Bütün cümle: «Klein'ın midesi biraz bulandı.»" in kalan[1]["neden"]
+    assert len(notlar) == 1 and notlar[0]["not"].startswith("KORU: «midesi bulandı»")
+
+
+def test_korunan_ve_reddedilen_yeniden_sorulmaz(tmp_path, monkeypatch):
+    monkeypatch.setattr(O, "RAPOR", tmp_path)
+    monkeypatch.setattr(S, "ISTEMLER", tmp_path / "Prompts")
+    assert len(koku.ayristir(CIKTI, BOLUM, 7)[0]) == 1
+    tablo = tmp_path / "koku_koru.tsv"
+    tablo.write_text("7\tşiddetli bir dehşet barındırıyordu\tkullanıcı\n", encoding="utf-8")
+    bulgular, _, bilgi = koku.ayristir(CIKTI, BOLUM, 7)
+    assert bulgular == [] and any("KORU" in b["not"] for b in bilgi)
+    assert len(koku.ayristir(CIKTI, BOLUM, 8)[0]) == 1
+    tablo.write_text("", encoding="utf-8")
+    (tmp_path / "koku-7").mkdir()
+    (tmp_path / "koku-7" / "inceleme.md").write_text(
+        "### K1 · Ch_7 · ¶2 · KARAR · koku\n✗ Bu feryat son derece şiddetli bir dehşet barındırıyordu.\n✓ y\n"
+        "[ ] kabul   [x] ret   [ ] hep\n", encoding="utf-8")
+    assert koku.ayristir(CIKTI, BOLUM, 7)[0] == []
+
+
+def test_koku_girdisi_butun_cumleyi_gosterir(monkeypatch):
+    monkeypatch.setattr(O, "_gruplari_yukle", lambda no: {1: {"ZH": "哀嚎", "TR": "Bu feryat"}, 2: {"ZH": "邻", "TR": "x"}})
+    monkeypatch.setattr(O, "_zh_gruplari", lambda no: {1: "哀嚎", 2: "邻"})
+    monkeypatch.setattr(O, "_hizali_baglam", lambda *_: "ZH: 哀嚎")
+    monkeypatch.setattr(O, "zh_kontrol_istemi", lambda: "ISTEM")
+    monkeypatch.setattr(S, "grup_bul", lambda *_: 1)
+    monkeypatch.setattr(S, "ses_blogu", lambda no, tr: "<ses_kararlari>s</ses_kararlari>")
+    b = koku.ayristir(CIKTI, BOLUM, 7)[0]
+    olagan = O.zh_girdi_kur(7, BOLUM, b, [], "")
+    assert "sonraki grup" not in olagan and "Uygulanınca" not in olagan and "ses_kararlari" not in olagan
+    monkeypatch.setattr(O, "KOKU", True)
+    yeni = O.zh_girdi_kur(7, BOLUM, b, [], "")
+    assert "Uygulanınca: Feryatta müthiş bir dehşet vardı." in yeni and "ses_kararlari" in yeni
+    assert "ZH (sonraki grup, ¶2): 邻" in yeni and "önceki grup" not in yeni
+
+
+def test_turkcesi_bos_komsu_grup_da_gosterilir(monkeypatch):
+    import gruplar as G
+    ham = {1: {"ZH": "一", "TR": "ilk"}, 2: {"ZH": "孤", "TR": ""}, 3: {"ZH": "三", "TR": "Dunn kapıyı usulca kapattı."}}
+    monkeypatch.setattr(G, "gruplar", lambda no, ikinci: ham)
+    assert sorted(O._gruplari_yukle(7)) == [1, 3]
+    assert O._komsu_zh(O._zh_gruplari(7), O._gruplari_yukle(7), [], 1, "Dunn kapıyı usulca kapattı.") == (
+        "\nZH (önceki grup, ¶2): 孤")
+
+
 def test_bicim():
     assert koku.gecerli(CIKTI)
     assert koku.gecerli("Bulgu yok.\n")
