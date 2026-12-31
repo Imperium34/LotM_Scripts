@@ -180,3 +180,8 @@ def test_kucuk_harfli_ayin_bileşigi():
     import sozluk_lint as SL
     bil = {"sunu Ayini": SL.bilesik_turu("sunu Ayini")}
     assert SL.terim_kesme_eslesmeleri("nice sunu Ayininde de", ["Ayin"], bilesikler=bil) == []
+
+
+def test_tirnak_icindeki_terime_ikinci_kesme_konmaz():
+    import sozluk_lint as SL
+    assert SL.terim_kesme_eslesmeleri("herkesin önünde 'arıtma Ayini'ni icra etti.", ["Ayin"]) == []

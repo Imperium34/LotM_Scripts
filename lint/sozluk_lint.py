@@ -902,7 +902,8 @@ def terim_kesme_eslesmeleri(metin: str, kokler, istisnalar=(), bilesikler=None,
                 and not re.search(rf"[{TR_HARF}]['{KIVRIK}]", sozcuk)
                 and _IYELIK3.match(ek)):
             continue
-        if not kesme and CEKIM_EKI.match(ek):
+        if (not kesme and CEKIM_EKI.match(ek)
+                and not (kesme2 and _tirnak_kapanisi_mi(metin, m.start(), m.start(4)))):
             out.append((m.end(1), m.end(1), DUZ, "eksik"))
     return out
 
