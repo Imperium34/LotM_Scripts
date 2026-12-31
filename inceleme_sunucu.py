@@ -198,19 +198,57 @@ class Baglam:
             self.gruplar = {}
 
     def bul(self, madde: dict) -> dict:
-        tr, zh, grup = "", "", None
-        parca = S.bosluk(madde["eski"])[:40]
-        if madde["p"].isdigit() and 1 <= int(madde["p"]) <= len(self.bloklar):
-            tr = self.bloklar[int(madde["p"]) - 1]
-        if parca and parca not in S.bosluk(tr):
-            tr = next((b for b in self.bloklar if parca in S.bosluk(b)), tr)
-        ara = parca if len(parca) >= 8 else S.bosluk(tr)[:40]
+        tr, zh, grup, vurgu = "", "", None, ""
+        if madde.get("sinif") in ("EKLE", "DEGISTIR", "AD", "YANKI", "HARITA"):
+            tr, vurgu = self._sablon_bul(madde)
+        else:
+            parca = S.bosluk(madde["eski"])[:40]
+            if madde["p"].isdigit() and 1 <= int(madde["p"]) <= len(self.bloklar):
+                tr = self.bloklar[int(madde["p"]) - 1]
+            if parca and parca not in S.bosluk(tr):
+                tr = next((b for b in self.bloklar if parca in S.bosluk(b)), tr)
+        ara = S.bosluk(madde["eski"])[:40] if madde.get("sinif") not in ("EKLE", "DEGISTIR", "AD", "YANKI", "HARITA") else ""
+        ara = ara if len(ara) >= 8 else S.bosluk(tr)[:40]
         if len(ara) >= 8:
             for k, g in self.gruplar.items():
                 if ara in S.bosluk(g["TR"]):
                     grup, zh = k, g["ZH"]
                     break
-        return {"tr": tr, "zh": zh, "hizalama_grup": grup}
+        sonuc = {"tr": tr, "zh": zh, "hizalama_grup": grup}
+        if vurgu:
+            sonuc["vurgu"] = vurgu
+        return sonuc
+
+    def _sablon_bul(self, madde: dict) -> tuple[str, str]:
+        """Sablon onerisi icin bolumde eslesen ilk paragrafi ve vurgulanacak sozu bulur."""
+        if not self.bloklar:
+            return "", ""
+        sinif, yeni = madde.get("sinif"), madde.get("yeni", "")
+        if sinif in ("EKLE", "DEGISTIR", "AD"):
+            import sablon_oneri as O
+            tr_ad = O.kalin(yeni)
+            if tr_ad:
+                for b in self.bloklar:
+                    if O.metinde_mi(yeni, b):
+                        return b, tr_ad.split("/")[0].strip().rstrip("-")
+        elif sinif == "YANKI":
+            m_donmus = re.search(r"^- \*\*Donmuş:\*\*(.*)((?:\n[ \t]+- .*)*)", yeni, re.M)
+            if m_donmus:
+                for d in re.findall(r'"([^"]+)"|“([^”]+)”|«([^»]+)»', m_donmus.group(1) + m_donmus.group(2)):
+                    k = (d[0] or d[1] or d[2]).strip().rstrip("-").rstrip(".")
+                    if not k:
+                        continue
+                    k_kucuk = S.lotm.tr_kucult(k)
+                    for b in self.bloklar:
+                        i = S.lotm.tr_kucult(b).find(k_kucuk)
+                        if i >= 0:
+                            return b, b[i:i + len(k)]
+        elif sinif == "HARITA":
+            # Ayar satirindaki ¶N oncelikli; yoksa metindeki ilk ¶N.
+            m = re.search(r"Ayar:.*?¶(\d+)", yeni) or re.search(r"¶(\d+)", yeni)
+            if m and 1 <= int(m.group(1)) <= len(self.bloklar):
+                return self.bloklar[int(m.group(1)) - 1], ""
+        return "", ""
 
     def cakisan_oneriler(self, maddeler: list) -> None:
         """Uygulamanin birebir aradigi eski metin araliklarini karsilastir."""
@@ -431,6 +469,21 @@ class Oturum:
         return False
 
 
+def sablon_notlari(metin: str) -> list[dict]:
+    """oneriler.md'deki kutusuz sozluk.yml ve Notlar bolumlerini dondurur."""
+    out = []
+    for bolum in re.split(r"\n(?=## )", metin):
+        if not bolum.startswith("## "):
+            continue
+        baslik = re.sub(r"\s*\(\d+\)$", "", bolum.split("\n", 1)[0][3:].strip())
+        if not (baslik.startswith("sozluk.yml") or baslik == "Notlar"):
+            continue
+        satirlar = [s[2:].strip() for s in bolum.splitlines()[1:] if s.startswith("- ")]
+        if satirlar:
+            out.append({"baslik": baslik, "sozluk": baslik.startswith("sozluk.yml"), "satirlar": satirlar})
+    return out
+
+
 def yazilanlar(metin: str) -> list:
     """Hattin bolume zaten yazdigi duzeltmeler, sayfa icin madde bicimiyle."""
     out = []
@@ -534,10 +587,12 @@ def uygulama(oturum, baglam: Baglam | None = None, kapat=None, uzak: dict | None
                 b = oturum.baglam_al(u["bolum"]) if u.get("bolum") is not None else baglam
                 u.update(b.bul(dict(u, eski=u["yeni"])))  # bolumde artik ✓ duruyor
                 ms.append(u)
+            asama = "sablon" if oturum.kip is not None and oturum.kip.ad == "sablon" else ""
             return {"dosya": str(yol), "surum": surum(ham),
                     "maddeler": ms, "toplu_var": toplu_var, "toplu": toplu,
                     "bolum": oturum.no, "kuyruk": list(oturum.kuyruk), "isaretsiz": isaretsiz(metin),
-                    "asama": "sablon" if oturum.kip is not None and oturum.kip.ad == "sablon" else "",
+                    "asama": asama,
+                    "notlar": sablon_notlari(metin) if asama == "sablon" else [],
                     "sablon_sirada": oturum.sablon_sirada(),
                     "uygulanabilir": oturum.kip is not None and oturum.no is not None,
                     "uygulananlar": list(oturum.uygulananlar)}
@@ -706,6 +761,14 @@ textarea{width:100%;min-height:90px;font:inherit;background:var(--bg);color:var(
 button:disabled{opacity:.4;cursor:default}
 .liste .u{border-style:dashed}.liste .u.o{border-color:var(--vurgu)}.liste .u.g{background:var(--ret);color:#fff}
 .rozet{font-size:13px;color:var(--vurgu);cursor:pointer;text-decoration:underline dotted}
+.asamarozet{font-size:13px;padding:2px 8px;border-radius:999px;border:1px solid var(--vurgu);color:var(--vurgu);font-weight:600}
+.hedefrozet{font-weight:600;color:var(--fg)}
+.notlar{margin-top:16px;border:1px solid var(--cizgi);border-radius:8px;background:var(--kart);padding:8px 12px}
+.notlar summary{cursor:pointer;font-weight:600;font-size:14px}
+.notlar summary.sozluk{color:var(--vurgu)}
+.notlar h3{margin:10px 0 4px;font-size:14px}
+.notlar ul{margin:4px 0 8px;padding-left:20px;font-size:14px}
+.notlar li{margin:4px 0}
 .onrozet{display:inline-block;margin:0 0 10px;padding:3px 10px;border-radius:6px;border:1px dashed var(--vurgu);color:var(--vurgu);font-size:14px}
 .onrozet.tamam{border-style:solid;opacity:.7}
 .liste .on{outline:2px dashed var(--vurgu);outline-offset:-2px}.liste .on.su{outline:2px solid var(--vurgu)}
@@ -722,12 +785,13 @@ background:var(--bg);border-top:1px solid var(--cizgi);z-index:2}
 @media (pointer:coarse){button,select{min-height:44px}.kutular button{flex:1}main{padding:10px}.kart{padding:12px}
 .tuslar{display:none}.liste span{font-size:14px;padding:6px 8px}}
 </style></head><body>
-<header><strong id="baslik">İnceleme</strong><select id="suzgec"></select><select id="bolumSuzgec" hidden></select>
+<header><strong id="baslik">İnceleme</strong><span id="asamaRozet" class="asamarozet" hidden></span><select id="suzgec"></select><select id="bolumSuzgec" hidden></select>
 <select id="durumSuzgec"><option value="">Tüm durumlar</option><option value="bekleyen">Ön işaretli: onay bekleyen</option><option value="on">Ön işaretli: hepsi</option><option value="bos">İşaretsiz</option></select>
 <span id="sayac"></span><span id="uygRozet" class="rozet" hidden></span><div class="ilerleme"><div id="cubuk" style="width:0"></div></div>
 <label id="topluK" hidden><input type="checkbox" id="toplu"> 4. katmanda işaretsizlerin hepsi: ret</label>
 <button id="uygula" hidden title="Shift+A">Uygula ve sonraki bölüm (A)</button><span id="kuyruk"></span><p id="hata" class="uyari" role="status"></p></header>
 <main><div id="kart" class="kart">Yükleniyor…</div><div class="liste" id="liste"></div>
+<details id="notlar" class="notlar" hidden></details>
 <p class="tuslar">k kabul · r ret (ön işaretli maddede k/r kararı onaylar ve geçer; ters tuş kararı değiştirir) · Boşluk ön işareti onayla, sonraki · h hep · e ✓ satırını düzenle (Ctrl+Enter kaydet, Esc vazgeç) · → / ← sonraki / önceki ·
 n sıradaki işaretsiz · u geri al · g uygulanmış düzeltmeyi geri alınacak diye işaretle · A (Shift+a) kararları uygula, önce bölümün şablon önerilerini, sonra sıradaki bölümü aç. Her tuş dosyaya hemen yazılır.</p>
 <p id="sonuc" class="ek"></p></main>
@@ -761,8 +825,9 @@ function satirSirasinaAl(maddeler){
  return sonuc;
 }
 const karar=m=>m.tur!=="uyg";
+const HEDEF={EKLE:"words.md · EKLE",DEGISTIR:"words.md · DEĞİŞTİR",AD:"words.md · AD",YANKI:"Echo_Notes · YANKI",HARITA:"Harita kuyruğu · HARITA"};
 async function al(){
- try{const r=await fetch("/api/maddeler");veri=await r.json();kur()}
+ try{const r=await fetch("/api/maddeler");veri=await r.json();kur(undefined,true)}
  catch(e){$("hata").textContent=`Sunucuya erişilemedi: ${e}`}
 }
 function istekGovdesi(govde){
@@ -779,7 +844,7 @@ async function gonder(yol,govde){
  }catch(e){$("hata").textContent=`İstek başarısız: ${e}`;return false}
  finally{isleniyor=false}
 }
-function kur(k){
+function kur(k,ilkAcilis=false){
  sirali=satirSirasinaAl(veri.maddeler);
  const katmanlar=[...new Set(veri.maddeler.map(m=>m.katman))], s=$("suzgec"), eski=s.value;
  const bolumler=[...new Set(veri.maddeler.map(m=>m.bolum).filter(b=>b!==null&&b!==undefined))].sort((a,b)=>a-b);
@@ -790,17 +855,37 @@ function kur(k){
  const uyg=veri.maddeler.filter(m=>!karar(m)), oto=uyg.filter(m=>m.otomatik).length, geri=uyg.filter(m=>m.geri).length;
  $("uygRozet").hidden=!uyg.length;
  $("uygRozet").textContent=`uygulanan ${uyg.length}${oto?` (${oto} otomatik)`:""}${geri?` · ${geri} geri alınacak`:""}`;
+ const sablon=veri.asama==="sablon";
+ $("asamaRozet").hidden=!sablon;
+ $("asamaRozet").textContent=sablon?"Şablon önerileri":"";
+ const onlar=veri.maddeler.filter(m=>karar(m)&&m.on), onBek=onlar.filter(m=>!m.onay).length;
+ const ds=$("durumSuzgec");
+ for(const opt of ds.options) if(opt.value==="bekleyen"||opt.value==="on") opt.hidden=!onlar.length;
+ if(!onlar.length&&(ds.value==="bekleyen"||ds.value==="on")) ds.value="";
  s.innerHTML='<option value="">Hepsi</option>'+katmanlar.map(k=>`<option ${k===eski?"selected":""}>${esc(k)}</option>`).join("");
  $("baslik").textContent=veri.dosya.split("/").slice(-2).join("/");
  $("uygula").hidden=!veri.uygulanabilir;
  $("uygula").textContent=veri.sablon_sirada?"Uygula ve şablon önerilerine geç (A)":veri.kuyruk&&veri.kuyruk.length?`Uygula ve ${veri.kuyruk[0]}. bölüme geç (A)`:"Uygula ve bitir (A)";
  $("kuyruk").textContent=veri.kuyruk&&veri.kuyruk.length?`sırada: ${veri.kuyruk.join(", ")}`:"";
  $("topluK").hidden=!veri.toplu_var; $("toplu").checked=veri.toplu;
+ const notEl=$("notlar"), notlar=veri.notlar||[];
+ notEl.hidden=!notlar.length;
+ if(notlar.length){
+  const sozlukVar=notlar.some(n=>n.sozluk);
+  const ozet=notlar.map(n=>`${n.sozluk?"sozluk.yml":n.baslik} (${n.satirlar.length})`).join(" · ");
+  notEl.innerHTML=`<summary class="${sozlukVar?"sozluk":""}">${esc(ozet)}</summary>`+
+   notlar.map(n=>`<h3>${esc(n.baslik)} (${n.satirlar.length})</h3><ul>${n.satirlar.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`).join("");
+ }else{notEl.innerHTML=""}
  const g=gorunen().filter(karar), bitti=g.filter(m=>(m.kabul||m.ret)&&!bekleyen(m)).length;  // onay bekleyen on-isaret bitmis sayilmaz
- const onlar=veri.maddeler.filter(m=>karar(m)&&m.on), onBek=onlar.filter(m=>!m.onay).length;
  $("sayac").textContent=`${bitti}/${g.length}`+(onlar.length?` · ön işaretli ${onlar.length-onBek}/${onlar.length} onaylı`:""); $("cubuk").style.width=(g.length?100*bitti/g.length:0)+"%";
- const gorunenler=gorunen(), secilen=gorunenler.findIndex(m=>m.k===k);
- if(secilen>=0){sira=secilen;listeDisi=null}
+ const gorunenler=gorunen();
+ if(ilkAcilis){
+  const bos=gorunenler.findIndex(m=>karar(m)&&((!m.kabul&&!m.ret)||bekleyen(m)));
+  sira=bos>=0?bos:0; listeDisi=null;
+ }else{
+  const secilen=gorunenler.findIndex(m=>m.k===k);
+  if(secilen>=0){sira=secilen;listeDisi=null}
+ }
  if(sira>=gorunenler.length) sira=Math.max(0,gorunenler.length-1);
  goster();
 }
@@ -848,8 +933,11 @@ function goster(){
    :`<span class="u ${x.otomatik?"o":""} ${x.geri?"g":""} ${secim}" data-i="${i}" title="${esc(bt)} · ${x.varsayilan?"sorulmadı":x.otomatik?"otomatik":"kesin"}">${x.k}</span>`;
  }).join("");
  if(!m){$("kart").textContent="Bu süzgeçte madde yok.";return}
- let tr=esc(m.tr); const ip=esc(((karar(m)?m.eski:m.yeni)||"").slice(0,60));
+ const sablon=veri.asama==="sablon", yeniEkle=sablon&&m.sinif!=="DEGISTIR";
+ let tr=esc(m.tr);
+ const ip=esc((sablon?(m.vurgu||""):((karar(m)?m.eski:m.yeni)||"").slice(0,60)));
  if(ip&&tr.includes(ip)) tr=tr.replace(ip,()=>`<mark>${ip}</mark>`);
+ else if(sablon&&ip){const rx=new RegExp(ip.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"i"); tr=tr.replace(rx,x=>`<mark>${x}</mark>`)}
  const bRozet=m.bolum!=null?`<span><strong>Ch_${m.bolum}</strong></span>`:"";
  if(!karar(m)){$("kart").innerHTML=`<div class="ust"><span>${m.k}</span>${bRozet}<span>¶${esc(m.p)}${m.hizalama_grup?` · hizalama ¶${m.hizalama_grup}`:""}</span>
  <span>${m.varsayilan?"sorulmadan uygulandı":m.otomatik?"otomatik uygulandı":"kesin, uygulandı"}</span><span>${esc(m.kaynak)}</span><span>${sira+1}/${g.length}</span></div>
@@ -859,19 +947,22 @@ function goster(){
  <div class="kutular">${m.geri_var?`<button class="geri ${m.geri?"acik":""}" data-a="g">${m.geri?"geri alınacak (g)":"geri al (g)"}</button>`
   :`<span class="ek">Bu dosya eski biçimde; geri almak için yedekten dönün.</span>`}</div>
  <div class="baglam"><div><strong>TR</strong>\n${tr||"(paragraf bulunamadı)"}</div><div><strong>ZH</strong>\n${esc(m.zh)||"(hizalama yok)"}</div></div>`;return}
- $("kart").innerHTML=`<div class="ust"><span>K${m.k}</span>${bRozet}<span>¶${esc(m.p)}${m.hizalama_grup?` · hizalama ¶${m.hizalama_grup}`:""}</span>
+ const konum=sablon?`<span class="hedefrozet">${esc(HEDEF[m.sinif]||m.sinif)}</span>`
+  :`<span>¶${esc(m.p)}${m.hizalama_grup?` · hizalama ¶${m.hizalama_grup}`:""}</span>`;
+ const baglamHtml=(sablon&&!m.tr&&!m.zh)?"":`<div class="baglam"><div><strong>TR</strong>\n${tr||"(paragraf bulunamadı)"}</div><div><strong>ZH</strong>\n${esc(m.zh)||"(hizalama yok)"}</div></div>`;
+ $("kart").innerHTML=`<div class="ust"><span>K${m.k}</span>${bRozet}${konum}
  <span>${esc(m.katman)}</span><span>${esc(m.kaynak)}</span>
  ${listeDisi===null?`<span>${sira+1}/${g.length}</span>`:`<button type="button" data-i="${sira}">Süzülen listeye dön</button>`}</div>
  <div class="kural">${esc(m.kural)}</div>
  ${m.on?`<div class="onrozet ${m.onay?"tamam":""}">${esc(m.on.replace(/ · onaylandı$/,""))}${m.onay?" · onaylandı":" · Boşluk: onayla"}</div>`:""}
- <div class="satir sx"><span class="etiket">✗</span>${parcalar(m.fark_eski)}</div>
- ${duzenle?`<textarea id="duz">${esc(m.yeni)}</textarea><div class="kutular"><button data-d="kaydet">Kaydet (Ctrl+Enter)</button><button data-d="vazgec">Vazgeç (Esc)</button></div>`:`<div class="satir sy"><span class="etiket">✓</span>${parcalar(m.fark_yeni)}</div>`}
- <div class="neden">${esc(m.neden)}</div>${m.ekler.filter(e=>!e.startsWith("Ön:")||!m.on).map(e=>`<div class="ek">${esc(e)}</div>`).join("")}
+ ${yeniEkle?"":`<div class="satir sx"><span class="etiket">✗</span>${parcalar(m.fark_eski)}</div>`}
+ ${duzenle?`<textarea id="duz">${esc(m.yeni)}</textarea><div class="kutular"><button data-d="kaydet">Kaydet (Ctrl+Enter)</button><button data-d="vazgec">Vazgeç (Esc)</button></div>`:`<div class="satir sy"><span class="etiket">✓</span>${yeniEkle?esc(m.yeni):parcalar(m.fark_yeni)}</div>`}
+ ${m.neden?`<div class="neden">${esc(m.neden)}</div>`:""}${m.ekler.filter(e=>!e.startsWith("Ön:")||!m.on).map(e=>`<div class="ek">${esc(e)}</div>`).join("")}
  ${satirOnerileri(m)}
  <div class="kutular"><button class="kabul ${m.kabul?"acik":""}" data-a="k" ${duzenle?"disabled":""}>kabul (k)</button>
- <button class="ret ${m.ret?"acik":""}" data-a="r" ${duzenle?"disabled":""}>ret (r)</button><button class="hep ${m.hep?"acik":""}" data-a="h" ${duzenle?"disabled":""}>hep (h)</button>
+ <button class="ret ${m.ret?"acik":""}" data-a="r" ${duzenle?"disabled":""}>ret (r)</button>${sablon?"":`<button class="hep ${m.hep?"acik":""}" data-a="h" ${duzenle?"disabled":""}>hep (h)</button>`}
  <button data-a="e" ${duzenle?"disabled":""}>düzenle (e)</button></div>
- <div class="baglam"><div><strong>TR</strong>\n${tr||"(paragraf bulunamadı)"}</div><div><strong>ZH</strong>\n${esc(m.zh)||"(hizalama yok)"}</div></div>`;
+ ${baglamHtml}`;
  if(duzenle){const t=$("duz");t.focus();t.setSelectionRange(t.value.length,t.value.length)}
 }
 async function isle(m,degisim){
@@ -897,7 +988,7 @@ async function eylem(a){
  else if(a==="k"){if(await isle(m,{kabul:!m.kabul,ret:false})&&!m.kabul) gec()}
  else if(a==="r"){if(await isle(m,{ret:!m.ret,kabul:false})&&!m.ret) gec()}
  else if(a===" "){ if(m.on&&!m.onay){if(await isle(m,{onay:true})) gec()} else gezin(1) }
- else if(a==="h") await isle(m,{hep:!m.hep});
+ else if(a==="h"){if(veri.asama!=="sablon") await isle(m,{hep:!m.hep})}
  else if(a==="e"){duzenle=true;goster()}
 }
 async function uygula(){
@@ -914,7 +1005,7 @@ async function uygula(){
    kapandi=true;
    document.querySelector("main").innerHTML=`<div class="kart"><strong>Bitti.</strong><p>${(j.uygulananlar||[]).map(esc).join("<br>")}</p><p class="tuslar">Sunucu kapandı; bu sekmeyi kapatabilirsiniz.</p></div>`;
    document.querySelector("header").hidden=true; setTimeout(()=>window.close(),1500); return}
-  veri=j; sira=0; listeDisi=null; gecmis=[]; duzenle=false; $("suzgec").value=""; $("bolumSuzgec").value=""; kur(); window.scrollTo(0,0);
+  veri=j; sira=0; listeDisi=null; gecmis=[]; duzenle=false; $("suzgec").value=""; $("bolumSuzgec").value=""; kur(undefined,true); window.scrollTo(0,0);
  }catch(e){$("hata").textContent=`Uygulama başarısız: ${e}`;$("sonuc").textContent=""}
  finally {uyguluyor=false; $("uygula").disabled=false}
 }

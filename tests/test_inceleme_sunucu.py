@@ -307,3 +307,37 @@ def test_sablon_onerisi_yoksa_ya_da_hazirlanamazsa_kuyruk_surer(tmp_path, monkey
     kod, d = _istek(isleyici, "/api/uygula", d)
     assert kod == 200 and (d["bolum"], d["asama"]) == (9, "")
     assert any("bozuk sohbet" in u for u in d["uygulananlar"])
+
+
+def test_sablon_baglam_ve_notlar():
+    b = I.Baglam(None)
+    b.bloklar = [
+        "Birinci paragrafta ters piramit biçimli taş türbe vardı.",
+        "İkinci paragrafta ağır ayak sesleri yankılandı.",
+        "Üçüncü paragrafta saatine baktı ve planı söyledi.",
+    ]
+    b.gruplar = {
+        1: {"TR": b.bloklar[0], "ZH": "第一段有倒金字塔。"},
+        2: {"TR": b.bloklar[1], "ZH": "第二段有沉重脚步声。"},
+    }
+    r_ekle = b.bul({"p": "-", "sinif": "EKLE", "eski": "(yeni satır)",
+                    "yeni": "- **ters piramit** — Inverted Pyramid (倒金字塔) _161_"})
+    assert r_ekle["tr"] == b.bloklar[0] and r_ekle["vurgu"] == "ters piramit" and "倒金字塔" in r_ekle["zh"]
+    r_yanki = b.bul({"p": "-", "sinif": "YANKI", "eski": "(yeni giriş)",
+                     "yeni": "### # · Sesler\n- **Donmuş:**\n  - «ağır ayak sesleri» ← 沉重脚步声"})
+    assert r_yanki["tr"] == b.bloklar[1] and r_yanki["vurgu"] == "ağır ayak sesleri" and "脚步声" in r_yanki["zh"]
+    r_harita = b.bul({"p": "-", "sinif": "HARITA", "eski": "(kuyruğa)",
+                      "yeni": "- **Kenley** · eksik\n  - Ayar: 161 ¶3: saatine baktı"})
+    assert r_harita["tr"] == b.bloklar[2]
+
+    md = (
+        "# 161\n\n## 1. words.md (F) (0)\n\n"
+        "## sozluk.yml'ye elle işlenecek (1)\n\nAçıklama.\n\n- (F) Terim ekle\n\n"
+        "## Notlar (2)\n\nYalnız okunur.\n\n- (F) İlk not\n- (G) İkinci not\n"
+    )
+    notlar = I.sablon_notlari(md)
+    assert [(n["baslik"], n["sozluk"], len(n["satirlar"])) for n in notlar] == [
+        ("sozluk.yml'ye elle işlenecek", True, 1),
+        ("Notlar", False, 2),
+    ]
+    assert "kur(undefined,true)" in I.SAYFA and "ilkAcilis=false" in I.SAYFA
