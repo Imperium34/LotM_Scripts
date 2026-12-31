@@ -74,7 +74,6 @@ verilir. `sapka.py --elle` adayları listeler.
 - **âdet** (görenek) ~ **adet** (sayı)
 - **âlem** (dünya) ~ **alem** (bayrak, sancak tepeliği)
 - **kâr** (kazanç) ~ **kar** (yağan)
-- **hâle** (hâl + yönelme) ~ **hale** (ayla, nur halkası)
 
 ## 10.5 — Denetim
 

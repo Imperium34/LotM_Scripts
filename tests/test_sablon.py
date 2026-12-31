@@ -88,6 +88,11 @@ def test_beceri_dosyalari_en_yeni_surumu_secer_ve_old_atlar(tmp_path):
 def test_eksik_basliklar_tam_satir_eslesmesi_ister():
     tam = _tam_sohbet()
     assert SB.eksik_basliklar(tam) == []
+    # Buyuk/kucuk harf ve tire farklari kabul edilir (ör. 'Yankı Defteri', 'Ses Haritası Boşlukları').
+    buyuk = (tam
+             .replace("## G — Yankı defteri teklifleri", "## G — Yankı Defteri teklifleri")
+             .replace("## Ses haritası boşlukları", "## Ses Haritası Boşlukları"))
+    assert SB.eksik_basliklar(buyuk) == []
     # Baslik sonunda ekstra metin varsa sablon_oneri.bolumler bunu yakalamaz: eksik sayilmali.
     bozuk = tam.replace("## F — words.md teklifleri", "## F — words.md teklifleri (3)")
     assert SB.eksik_basliklar(bozuk) == ["## F — words.md teklifleri"]

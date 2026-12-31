@@ -336,6 +336,25 @@ def test_harita_maddesi_oneride():
     assert "kuyruğunda" not in O.oneriler_kur(87, s, KELIMELER, "", kuyruk=0)
 
 
+def test_bolum_basliklari_buyuk_kucuk_harf_duyarsiz():
+    sohbet = (
+        "## Tarama makbuzu\nyok\n\n"
+        "## F — words.md teklifleri\n```md\n## Ritual Supplies\n- **kâse** — bowl (碗) _161_\n```\n\n"
+        "## G — Yankı Defteri teklifleri\n```\n### # · Ayak sesleri\n- **Kurulum:** 160\n"
+        "- **Donmuş:** «ağır ayak sesleri»\n```\n\n"
+        "## Section H — Ad Kararları\nyok\n\n"
+        "## Ses Haritası Boşlukları\n" + BOSLUK
+    )
+    md = O.oneriler_kur(161, sohbet, KELIMELER, "", kuyruk=0)
+    ms = O.maddeleri_oku(md)
+    assert [(m["sinif"], m["kural"]) for m in ms] == [
+        ("EKLE", "Ritual Supplies"),
+        ("YANKI", "Ayak sesleri"),
+        ("HARITA", "Chris"),
+        ("HARITA", "Elizabeth"),
+    ]
+
+
 def test_ses_haritasi_kuyruk_girisleri(tmp_path):
     import ses_haritasi as SH
     k = tmp_path / "Harita_Kuyrugu.md"

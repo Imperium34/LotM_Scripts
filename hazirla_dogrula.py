@@ -119,8 +119,13 @@ def dogrula(no: int, kay, tr_metin: str, ayirt: list, desen: dict) -> dict:
             anahtarlar = H._zh_parcalari(t)
             if not anahtarlar:
                 neden = "cincesiz"
-            elif any(z in zh for z in anahtarlar):
+            elif any(H._bilesik_deseni(z, kay.zh_hepsi).search(zh) for z in anahtarlar):
                 neden = "anahtar-var"
+            elif any(z in zh for z in anahtarlar):
+                # Anahtar yalniz daha uzun bir kayitli Cince bilesigin icinde
+                # geciyor (orn. 高序列 ⊂ 高序列强者, 灰雾 ⊂ 灰雾之上的神秘主宰):
+                # hazirla.py uzun terimi zaten eslestirmistir, arama hatasi degil.
+                continue
             else:
                 neden = "anahtar-yok"
             kacan.append((neden, t, baglam(tr_metin, g[0])))

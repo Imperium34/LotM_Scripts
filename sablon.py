@@ -243,10 +243,25 @@ def beceri_dosyalari(prompts: Path | None = None) -> list[Path]:
     return [kok / f"lotm_chapter_template_v5_{a}.md" for a in BECERI_PARCALARI]
 
 
+def baslik_anahtari(satir: str) -> str:
+    """sohbet.md basligini buyuk/kucuk harf, tire ve 'Section' eki farkindan arindirir."""
+    s = satir.strip().replace("İ", "i").replace("I", "ı").lower()
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r"^## (?:section|bölüm) ", "## ", s)
+    s = re.sub(r"\s*[—–-]\s*", " — ", s)
+    return s
+
+
 def eksik_basliklar(sohbet: str) -> list[str]:
-    """sohbet.md'de sablon_oneri.bolumler()'in bekledigi tam satir basliklardan eksikler."""
-    satirlar = {s.strip() for s in sohbet.splitlines()}
-    return [b for b in BASLIKLAR if b not in satirlar]
+    """sohbet.md'de sablon_oneri.bolumler()'in bekledigi basliklardan eksikler."""
+    satirlar, ic = set(), False
+    for s in sohbet.splitlines():
+        if s.strip().startswith("```"):
+            ic = not ic
+            continue
+        if not ic:
+            satirlar.add(baslik_anahtari(s))
+    return [b for b in BASLIKLAR if baslik_anahtari(b) not in satirlar]
 
 
 def kaynak_metni(no: int) -> str:

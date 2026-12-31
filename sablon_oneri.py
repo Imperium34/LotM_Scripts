@@ -85,11 +85,17 @@ def coz(s: str) -> str:
 def bolumler(sohbet: str) -> dict:
     """sablon.BASLIKLAR'a gore: {'F': metin, 'G': ..., 'H': ...}."""
     import sablon as SB
-    adlar = dict(zip(SB.BASLIKLAR, ["makbuz", "F", "G", "H", "bosluk"]))
-    out, ad = {}, None
+    adlar = {SB.baslik_anahtari(b): ad for b, ad in zip(SB.BASLIKLAR, ["makbuz", "F", "G", "H", "bosluk"])}
+    out, ad, ic = {}, None, False
     for s in sohbet.splitlines():
-        if s.strip() in adlar:
-            ad = adlar[s.strip()]
+        if s.strip().startswith("```"):
+            ic = not ic
+            if ad:
+                out[ad].append(s)
+            continue
+        anahtar = None if ic else adlar.get(SB.baslik_anahtari(s))
+        if anahtar is not None:
+            ad = anahtar
             out[ad] = []
         elif ad:
             out[ad].append(s)

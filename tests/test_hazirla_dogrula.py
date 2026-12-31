@@ -37,3 +37,25 @@ def test_kisa_bicim_ve_cumle_basi_gurultudur():
     gemici = lotm.Terim(tr="Gemici", kategori="Denizci Yolu", yol="Denizci Yolu", seviye=7)
     assert _gecisler(gemici, "Gemicinin elleri titriyordu.") == []
     assert _gecisler(gemici, "Artık bir Gemici'ydi.") == ["Gemici'ydi"]
+
+
+def test_uzun_cince_anahtarin_icindeki_kisa_anahtar_kacan_sayilmaz(monkeypatch):
+    # 高序列 ⊂ 高序列强者: hazirla uzun bilesigi bulup kisayi atlar;
+    # hazirla_dogrula bunu "anahtar-var" (arama hatasi) saymamali.
+    import types
+
+    kisa = _t("yüksek Mertebe", zh="高序列")
+    uzun = _t("yüksek Mertebeli", zh="高序列强者")
+    kay = types.SimpleNamespace(
+        terimler=[kisa, uzun],
+        zh_hepsi=["高序列", "高序列强者"],
+    )
+    sahte_h = types.SimpleNamespace(
+        eslesmeler=[types.SimpleNamespace(terim=uzun, nasil="zh")],
+        zh="他很可能是高序列强者。",
+    )
+    monkeypatch.setattr(D.H, "hazirla_bolum", lambda no, k: sahte_h)
+    ayirt = [kisa, uzun]
+    desen = {id(t): D.desenler(t, set()) for t in ayirt}
+    sonuc = D.dogrula(187, kay, "Üstelik yüksek Mertebeli biri olması muhtemel.", ayirt, desen)
+    assert sonuc["kacan"] == []
