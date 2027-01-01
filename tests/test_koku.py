@@ -119,6 +119,7 @@ def test_hatta_sadakatten_once_kosar_ve_bicimsizse_durur(tmp_path, monkeypatch):
         b, sira = SahteBolum(klasor), []
         asil_sadakat, asil_birlestir = b.sadakat, b.birlestir
         b.koku = lambda b=b: b._cift("1d_koku")
+        b.koku_cila = lambda ham, k=klasor: k / "1d_koku_cila.md"
         b.sadakat = lambda okumalar, koku_cikti=None, f=asil_sadakat, s=sira: (s.append(koku_cikti), f(okumalar))[1]
         monkeypatch.setattr(S, "Bolum", lambda no, boy, ek=(), b=b: b)
         monkeypatch.setattr(S, "motor_sec", lambda adim, sec=None: "claude")
@@ -132,5 +133,53 @@ def test_hatta_sadakatten_once_kosar_ve_bicimsizse_durur(tmp_path, monkeypatch):
                             zincir_yeniden=False, motor=[], model=None, sure=30, ic_paralel=4)
         k, _ = S.bolum_isle(99, a, list(S.MODEL_ADIMLARI) + ["koku"], {}, cift=False, donem=False, koku_acik=True)
         assert k == beklenen
-        assert sira == [klasor / "1d_koku_cikti.md" if beklenen == 0 else None]
+        assert sira == [klasor / "1d_koku_cila.md" if beklenen == 0 else None]
         assert (klasor / "5_birlestir_cikti.md").exists() == (beklenen == 0)
+
+
+def test_sonra_cilasi_dusurur_ve_degistirir(tmp_path, monkeypatch):
+    import koku_cila as C
+
+    (tmp_path / "bolumler").mkdir()
+    (tmp_path / "bolumler" / "0007.md").write_text("Bir iki üç.\n\nDört beş altı.\n\nYedi sekiz.\n", encoding="utf-8")
+    monkeypatch.setattr(C.S, "BOLUMLER", tmp_path / "bolumler")
+    monkeypatch.setattr(koku, "korunanlar", lambda no: [])
+    ham = tmp_path / "1d_koku_cikti.md"
+    ham.write_text("\n\n".join(f"✗ {e}\n✓ {y}\nG: neden\nP: 2" for e, y in
+                               (("iki üç", "iki, üç"), ("beş altı", "altı beş"), ("Yedi sekiz", "Sekiz yedi"))), encoding="utf-8")
+
+    def cila(no, maddeler, klasor, not_=""):
+        assert not_ and [d["k"] for d in maddeler] == [1, 2, 3]
+        return {1: {"karar": "KAL", "once": "iki, üç", "yeni": "iki, üç", "not": ""},
+                2: {"karar": "DUSUR", "once": "altı beş", "yeni": "altı beş", "not": "doğal"},
+                3: {"karar": "DEGISTIR", "once": "Sekiz yedi", "yeni": "Sekiz, yedi", "not": "virgül"}}
+
+    monkeypatch.setattr(C, "bolum_cila", cila)
+    metin = C.sonra_cilala(7, ham, tmp_path).read_text(encoding="utf-8")
+    assert koku.gecerli(metin) and "altı beş" not in metin
+    assert [(b["x"], b["v"]) for b in koku.BULGU.finditer(metin)] == [("iki üç", "iki, üç"), ("Yedi sekiz", "Sekiz, yedi")]
+    ham.write_text("Bulgu yok.\n", encoding="utf-8")
+    assert C.sonra_cilala(7, ham, tmp_path).read_text(encoding="utf-8") == "Bulgu yok.\n"
+
+
+def test_cila_basarisizsa_ham_oneriler_kullanilir(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from test_sonra_paralel import SahteBolum
+
+    b, sira = SahteBolum(tmp_path), []
+    asil = b.sadakat
+    b.koku = lambda: b._cift("1d_koku")
+    b.sadakat = lambda okumalar, koku_cikti=None: (sira.append(koku_cikti), asil(okumalar))[1]
+
+    def bozuk(ham):
+        raise RuntimeError("kota")
+
+    b.koku_cila = bozuk
+    monkeypatch.setattr(S, "Bolum", lambda no, boy, ek=(): b)
+    monkeypatch.setattr(S, "motor_sec", lambda adim, sec=None: "claude")
+    monkeypatch.setattr(S, "yurut", lambda g, c, *_, adim=None, **__: bool(
+        c.write_text(CIKTI if adim == "koku" else "tamam", encoding="utf-8")))
+    a = SimpleNamespace(parti_boyu=6000, yanki="", kararlar=False, bastan=False, kuru=False, kesin_yok=False,
+                        zincir_yeniden=False, motor=[], model=None, sure=30, ic_paralel=4)
+    assert S.bolum_isle(99, a, list(S.MODEL_ADIMLARI) + ["koku"], {}, cift=False, donem=False, koku_acik=True)[0] == 0
+    assert sira == [tmp_path / "1d_koku_cikti.md"]

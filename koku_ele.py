@@ -2,9 +2,11 @@
 
   python3 koku_ele.py koku-1-13        -> Reports/okuma/koku-1-13-kisa/inceleme.md + atilanlar.md
 
+Önce koku_cila.py öneriyi son kez okur (--cila-yok atlar); değiştirdiği ve düşürdüğü yerler burada işlenir.
 Bölümlere ve kaynak incelemeye dokunmaz, hiçbir şey uygulamaz. K numaraları aynı kalır.
 Kaynak incelemede kullanıcının koyduğu işaret elemeden üstündür. İstem: Tools/Prompts/lotm_koku_eleme.md.
-Kural (29 Ara): AT dışarıda; P2 bozuk değilse, P3 yalnız KESIN ise ön işaretli kabul; gerisi işaretsiz.
+Kural (1 Oca): AT dışarıda; karakter sesine ya da şakaya dokunan (SES), adımların anlamda ayrıştığı (ANLAM),
+✓'si tek başına iyi olmayan (CUMLE) ve bozuk maddeler işaretsiz; gerisi ön işaretli kabul.
 """
 
 import argparse
@@ -16,7 +18,9 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import inceleme_sunucu
 import koku
+import koku_cila
 import lotm
 import motorlar
 import okuma as O
@@ -24,6 +28,7 @@ import sonra as S
 
 ISTEM = "lotm_koku_eleme.md"
 KARARLAR = ("AT", "KESIN", "SOR")
+TAKIL = ("SES", "ANLAM", "CUMLE", "YOK")
 PARTI = 23
 # Okuyucu codex, Çince denetçisi antigravity: ayıklayan üçüncü bir göz.
 MODEL = motorlar.MODELLER["claude"]["orta"]
@@ -52,7 +57,7 @@ def girdi_kur(maddeler: list) -> str:
 
 
 def ayristir(cevap: str, idler: list) -> dict:
-    """{id: {"karar", "bozuk", "not"}}; eksik, fazla ya da geçersiz kayıtta ValueError."""
+    """{id: {"karar", "takil", "bozuk", "not"}}; eksik, fazla ya da geçersiz kayıtta ValueError."""
     m = re.search(r"\{.*\}", cevap, re.S)
     if not m:
         raise ValueError("JSON yok")
@@ -60,11 +65,12 @@ def ayristir(cevap: str, idler: list) -> dict:
     out = {}
     for d in liste:
         karar = str(d.get("karar", "")).upper().replace("İ", "I")
-        if karar not in KARARLAR or d.get("id") in out or not isinstance(d.get("bozuk"), bool):
+        takil = str(d.get("takil", "")).upper().replace("İ", "I").replace("Ü", "U")
+        if karar not in KARARLAR or takil not in TAKIL or d.get("id") in out or not isinstance(d.get("bozuk"), bool):
             raise ValueError(f"geçersiz kayıt: {d}")
-        if karar == "KESIN" and d["bozuk"]:
+        if karar == "KESIN" and (d["bozuk"] or takil != "YOK"):
             karar = "SOR"
-        out[d["id"]] = {"karar": karar, "bozuk": d["bozuk"], "not": str(d.get("not", ""))}
+        out[d["id"]] = {"karar": karar, "takil": takil, "bozuk": d["bozuk"], "not": str(d.get("not", ""))}
     if set(out) != set(idler):
         raise ValueError(f"madde kümesi tutmuyor: eksik {sorted(set(idler) - set(out))}, fazla {sorted(set(out) - set(idler))}")
     return out
@@ -103,13 +109,11 @@ def ele(maddeler: list, klasor: Path, paralel: int = 5, sure: int = 900) -> dict
     return out
 
 
-def yer(puan: int, e: dict) -> str:
+def yer(e: dict) -> str:
     """'at' | 'on' (ön işaretli kabul) | 'sor' (işaretsiz)"""
     if e["karar"] == "AT":
         return "at"
-    if puan == 2:
-        return "sor" if e["bozuk"] else "on"
-    return "on" if e["karar"] == "KESIN" else "sor"
+    return "sor" if e["bozuk"] or e["takil"] != "YOK" else "on"
 
 
 def puanlar(bolum: int, cikti: str) -> dict:
@@ -132,13 +136,13 @@ def kisa_kur(kaynak: str, elemeler: dict, puan: dict, etiket: str) -> tuple:
         if s["kabul"] or s["ret"] or s["hep"]:
             y = "sor"  # kullanıcının işareti olduğu gibi taşınır
         else:
-            y = yer(puan[k], e)
+            y = yer(e)
             if y == "on":
                 blok, n = re.subn(r"(?m)^\[ \] kabul", f"Ön: kabul (P{puan[k]}, eleme {e['karar']})\n[x] kabul", blok)
                 if n != 1:
                     raise ValueError(f"K{k}: kutu bulunamadı")
             elif y == "sor" and e["not"]:
-                blok = re.sub(r"(?m)^(Neden: .*)$", lambda m: f"{m[1]} — Eleme: {S.tek_satir(e['not'])}", blok, count=1)
+                blok = re.sub(r"(?m)^(Neden: .*)$", lambda m: f"{m[1]} — Eleme ({e['takil']}): {S.tek_satir(e['not'])}", blok, count=1)
         yerler[k] = y
         grup[y].append(blok if y != "at" else
                        f"- K{k} · Ch_{s['bolum']} · ¶{s['p']} · P{puan[k]}\n  ✗ {S.tek_satir(s['eski'])}\n"
@@ -153,34 +157,62 @@ def kisa_kur(kaynak: str, elemeler: dict, puan: dict, etiket: str) -> tuple:
     return metin, at, yerler
 
 
+def cila_isle(kaynak: str, cila: dict, metinler: dict) -> tuple:
+    """(✓'leri cilalanmış inceleme metni, {k: not} düşürülenler). Kullanıcının işaretlediği madde değişmez."""
+    dusen = {}
+    for s in S.inceleme_oku(kaynak):
+        c = cila.get(s["k"])
+        if not c or s["kabul"] or s["ret"] or s["hep"] or c["once"] != s["yeni"]:
+            continue
+        if c["karar"] == "DUSUR":
+            dusen[s["k"]] = c["not"]
+        elif c["karar"] == "DEGISTIR":
+            kaynak = inceleme_sunucu.madde_yaz(kaynak, s["k"], False, False, False, c["yeni"])
+            tam = _duz(koku.cumle(metinler[s["bolum"]], s["eski"], c["yeni"]))
+            ek = f" — Cila: {c['not']} (önceki öneri: «{S.tek_satir(c['once'])}»)"
+            if tam != _duz(c["yeni"]):
+                ek += f" — Bütün cümle: «{tam}»"
+            kaynak = re.sub(rf"(?ms)(^### K{s['k']} ·.*?^Neden: )([^\n]*)",
+                            lambda m: m[1] + m[2].split(" — Bütün cümle: «")[0] + ek, kaynak, count=1)
+    return kaynak, dusen
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("etiket", help="koku incelemesinin klasör adı (ör. koku-1-13)")
     ap.add_argument("--paralel", type=int, default=5)
+    ap.add_argument("--cila-yok", action="store_true", help="koku_cila.py adımını atla")
     a = ap.parse_args(argv)
     kaynak_yol, hedef = O.RAPOR / a.etiket / "inceleme.md", O.RAPOR / f"{a.etiket}-kisa"
     if (hedef / "inceleme.md").exists():
         print(f"HATA: {hedef / 'inceleme.md'} var; üstüne yazılmaz")
         return 1
+    cila = {} if a.cila_yok else koku_cila.calistir(a.etiket)
     kaynak = kaynak_yol.read_text(encoding="utf-8")
+    bolumler = {s["bolum"] for s in S.inceleme_oku(kaynak)}
+    asil = {no: (S.BOLUMLER / f"{no:04d}.md").read_text(encoding="utf-8") for no in bolumler}
+    kaynak, dusen = cila_isle(kaynak, cila, asil)
     secimler = S.inceleme_oku(kaynak)
     puan, metinler, maddeler = {}, {}, []
     for s in secimler:
         no = s["bolum"]
         if no not in metinler:
-            metinler[no] = (S.BOLUMLER / f"{no:04d}.md").read_text(encoding="utf-8")
+            metinler[no] = asil[no]
             puan |= puanlar(no, (O.RAPOR / f"Koku_{no}" / "cikti.md").read_text(encoding="utf-8"))
+        if s["k"] in dusen:
+            continue
         neden = re.search(rf"(?ms)^### K{s['k']} ·.*?^Neden: (.*?)$", kaynak)[1]
         maddeler.append({"id": f"E{s['k']}", "eski": s["eski"], "yeni": s["yeni"], "neden": neden,
                          "baglam": baglam(metinler[no], s["eski"])})
     kpuan = {s["k"]: puan[(s["bolum"], _duz(s["eski"]))] for s in secimler}
     elemeler = {int(i[1:]): e for i, e in ele(maddeler, hedef / "eleme", a.paralel).items()}
+    elemeler |= {k: {"karar": "AT", "takil": "YOK", "bozuk": False, "not": f"Cila düşürdü: {n}"} for k, n in dusen.items()}
     # Kullanıcı bu arada işaret koymuş olabilir: kaynağı yeniden oku.
-    metin, at, yerler = kisa_kur(kaynak_yol.read_text(encoding="utf-8"), elemeler, kpuan, hedef.name)
+    metin, at, yerler = kisa_kur(cila_isle(kaynak_yol.read_text(encoding="utf-8"), cila, asil)[0], elemeler, kpuan, hedef.name)
     lotm.atomik_yaz(hedef / "atilanlar.md", at)
     lotm.atomik_yaz(hedef / "inceleme.md", metin)
     lotm.atomik_yaz(hedef / "eleme.json", json.dumps(
-        {k: {**elemeler[k], "p": kpuan[k], "yer": yerler[k]} for k in sorted(yerler)}, ensure_ascii=False, indent=1))
+        {k: {**elemeler[k], "p": kpuan[k], "yer": yerler[k], **({"cila": cila[k]["karar"]} if k in cila else {})} for k in sorted(yerler)}, ensure_ascii=False, indent=1))
     c = Counter(yerler.values())
     print(f"{len(yerler)} madde: {c['sor']} karar bekliyor, {c['on']} ön işaretli, {c['at']} atıldı -> {hedef / 'inceleme.md'}")
     return 0

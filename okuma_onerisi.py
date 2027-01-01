@@ -130,7 +130,7 @@ def rapor(no: int, metin: str, yeni: dict, kor: dict, sadakat_ciktilari: list, h
     return "\n".join(out) + "\n"
 
 
-KIYASA_KOPYA = ("1_okuma_cikti*.md", "1b_donem_cikti.md", "1d_koku_cikti.md", "1c_ses_taban.md", "1c_ses_doruk_cikti.md",
+KIYASA_KOPYA = ("1_okuma_cikti*.md", "1b_donem_cikti.md", "1d_koku_cikti.md", "1d_koku_cila.md", "1c_ses_taban.md", "1c_ses_doruk_cikti.md",
                 "3_duzeltme_cikti.md", "3_duzeltme_fark.diff", "4_triyaj_cikti.md")
 
 
