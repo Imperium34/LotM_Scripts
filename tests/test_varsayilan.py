@@ -139,3 +139,19 @@ def test_zaten_yapilmis_degisiklik_sorulmaz(bolum):
     metin = (bolum.klasor / "5_inceleme.md").read_text(encoding="utf-8")
     assert "metinde zaten yapılmış" in metin
     assert all(s["yeni"] != "mektuba baktı" for s in S.inceleme_oku(metin))
+
+
+def test_yalniz_noktali_virgul_degisikligi_sorulmaz():
+    metin = "Ali, Veli ve Can geriledi, yüzleri soldu.\n\nAyşe baktı, güldü.\n"
+    d = [madde("geriledi, yüzleri", "geriledi; yüzleri", kural="okuma 1.1", kaynak=["okuma"]),
+         madde("baktı, güldü", "baktı, gülümsedi")]
+    assert V.sec(metin, d, 16) == [0]
+    assert not V.yalniz_noktali_virgul("geldi; gitti", "geldi, gitti")
+    assert not V.yalniz_noktali_virgul("geldi, gitti", "geldi; güldü")
+
+
+def test_ses_ayari_maddesi_hep_sorulur():
+    d = [madde("dışarı baktı", "harice baktı", kural="gotik doruk ¶3", kaynak=["ses_ayari"]),
+         madde("mektubu okudu", "mektubu baştan okudu", kaynak=["okuma", "ses_ayari"]),
+         madde("masaya oturup", "masaya çöküp")]
+    assert V.sec(METIN, d, 0) == [2]

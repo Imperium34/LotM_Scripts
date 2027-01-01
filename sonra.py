@@ -137,6 +137,10 @@ DONEM = os.environ.get("LOTM_DONEM", "1") not in ("", "0")
 # Ceviri kokusu (28 Ara, koku.py): Turkceyi kaynaksiz okuyan kucuk gecis. Onerilerini
 # sadakat Cinceye gore tartar. --koku-yok ya da LOTM_KOKU=0 kapatir.
 KOKU = os.environ.get("LOTM_KOKU", "1") not in ("", "0")
+KOKU_CILA = os.environ.get("LOTM_KOKU_CILA", "1") not in ("", "0")  # onerilerin son okumasi (koku_cila.py)
+# Son bakis (son_bakis.py): yazilan degisiklikleri isaretten once bir kez daha okur. 201-203
+# denemesinde elle geri alinanlarin ~%60'ini buldu, iyi degisiklikleri de geri aldi: KAPALI.
+SON_BAKIS = os.environ.get("LOTM_SON_BAKIS", "0") not in ("", "0")
 # Sicil ayari (ses_ayari.py: donem tabani + gotik doruklar). Kendi kendini
 # kapilar: donem hedefin ustundeyse ve doruk butcesi harcanmissa sifir cagri,
 # 5_birlestir'e hicbir sey girmez. --ses-ayari-yok ya da LOTM_SES_AYARI=0 kapatir.
@@ -742,6 +746,9 @@ def bozuk_oneri(eski: str, yeni: str) -> str | None:
     for m in re.finditer(r"; (\w)", yeni):
         if m.group(1).isupper() and re.search(r"; " + re.escape(m.group(1).lower()), eski):
             return f"noktalı virgülden sonra büyük harf ('; {m.group(1)}…')"
+    virgullu = r',"(?= (?:de|diye |diyor)\w*)'  # "Gel," dedi: ev biçimi "Gel." dedi (B03)
+    if len(re.findall(virgullu, yeni)) > len(re.findall(virgullu, eski)):
+        return "replik virgülle kapanıyor (ev biçimi: nokta)"
     if yeni.strip() == eski.strip():
         return "öneri metni değiştirmiyor"
     return None
@@ -1641,6 +1648,11 @@ class Bolum:
         yaz_degisirse(girdi, f"{istem('koku')}\n\n---\n\n<bolum>\n{govde}\n</bolum>\n")
         return [(girdi, cikti)]
 
+    def koku_cila(self, ham: Path) -> Path:
+        """Onerilerin son okumasi (koku_cila.py): yayimlanmis bolum taramasindaki adimin aynisi."""
+        import koku_cila
+        return koku_cila.sonra_cilala(self.no, ham, self.klasor)
+
     # -- donem (istege bagli)
     def donem(self) -> list:
         """Donem uyumu gecisi: bolum + sablon + betik adaylari (donem_denetle.py)."""
@@ -2050,6 +2062,25 @@ class Bolum:
         return (f"{len(uygulanan) - sorulmayan} kesin duzeltme"
                 + (f" ve {sorulmayan} varsayılan kabul" if sorulmayan else "") + f" uygulandi, {len(karar) - elenen} karar bekliyor"
                 + (f", {elenen} elendi" if elenen else "") + " -> 5_inceleme.md")
+
+    def son_bakis(self, anlik: bytes) -> str:
+        """Uygulananlari ve metni bir kez daha okur (son_bakis.py). `anlik`: son adimdan onceki bolum."""
+        import json
+
+        import son_bakis
+        inceleme = self.klasor / "5_inceleme.md"
+        simdi, eski_inc = self.dosya.read_bytes(), inceleme.read_text(encoding="utf-8")
+        metin = simdi.decode("utf-8")
+        yeni, yeni_inc, gunluk = son_bakis.bolum(self.no, metin, eski_inc)
+        if gunluk is None:
+            return "son bakış: madde yok"
+        if inceleme.read_text(encoding="utf-8") != eski_inc:
+            raise ValueError("inceleme son bakış sırasında değişti")
+        otomatik_yaz(inceleme, self.dosya.parent, {self.dosya: simdi}, {self.dosya: yeni} if yeni != metin else {},
+                     {inceleme: yeni_inc, self.klasor / son_bakis.CIKTI: json.dumps(gunluk, ensure_ascii=False, indent=1),
+                      self.klasor / "5_uygulanan.diff": fark_metni(anlik.decode("utf-8"), yeni, self.dosya.name)},
+                     etiket=f"son-bakis-Ch_{self.no}")
+        return son_bakis.ozet(gunluk)
 
     def kararlari_isle(self, kuru: bool) -> str:
         """5_inceleme.md'de isaretlenenleri uygular; 'hep' olanlari karar defterine yazar."""
@@ -2733,6 +2764,15 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
                         basarisiz_ciktilar.add(c)
                     if c not in basarisiz_ciktilar and durum(g, c) == "TAMAM":
                         koku_arg = {"koku_cikti": c}
+                        if otomatik and "koku" in otomatik and KOKU_CILA:
+                            try:
+                                koku_arg = {"koku_cikti": b.koku_cila(c)}
+                            except (RuntimeError, OSError) as e:
+                                notlar["koku"] = f"UYARI: cila yapilamadi, ham oneriler kullanildi ({e})"
+                        elif KOKU_CILA:
+                            cila = c.with_name("1d_koku_cila.md")
+                            if cila.exists() and cila.stat().st_mtime >= c.stat().st_mtime:
+                                koku_arg = {"koku_cikti": cila}
                 ciftler, notlar["sadakat"] = b.sadakat(hazir_okumalar, **koku_arg)
             elif adim == "ses_ayari":
                 ciftler, notlar["ses_ayari"] = b.ses_ayari()
@@ -2784,7 +2824,7 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
                     kor_birlestir = kor.birlestir(
                         [c for _, c in kor_sadakat], [kor.klasor / c.name for _, c in sonuc["okuma"]],
                         donem=donem, ses_ayari=ses_ayari,
-                        **({"koku_cikti": kor.klasor / "1d_koku_cikti.md"} if koku_arg else {}))
+                        **({"koku_cikti": kor.klasor / koku_arg["koku_cikti"].name} if koku_arg else {}))
                     kiyas_ekle("birlestir", kor_birlestir)
             if adim == "birlestir":
                 basarisiz_ciktilar |= cagrilar.bekle({"birlestir"})
@@ -2826,6 +2866,11 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
             son = b.son_adim(a.kuru, a.kesin_yok or KESIN_YOK, anlik=anlik, soru_hedefi=getattr(a, "soru_hedefi", None))
             if son.startswith("HATA:"):
                 hata_var = True
+            elif SON_BAKIS and otomatik and not a.kuru:
+                try:
+                    son += "\n" + b.son_bakis(anlik)
+                except (RuntimeError, OSError, ValueError, KeyError) as e:
+                    son += f"\nUYARI: son bakış yapılamadı, inceleme olduğu gibi kaldı ({e})"
 
     # --- rapor
     ozet = b.zincir_ozeti()

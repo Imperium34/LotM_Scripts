@@ -78,6 +78,12 @@ def risk(d: dict) -> float:
     return puan
 
 
+def yalniz_noktali_virgul(eski: str, yeni: str) -> bool:
+    """Tek fark virgülün noktalı virgüle dönmesi mi (okuma 1.1, eksik noktalı virgül)?"""
+    return eski != yeni and len(eski) == len(yeni) and all(
+        a == b or (a, b) == (",", ";") for a, b in zip(eski, yeni))
+
+
 def _yer(govde: str, eski: str):
     i = govde.find(eski) if eski else -1
     return None if i < 0 or govde.find(eski, i + 1) >= 0 else (i, i + len(eski))
@@ -99,6 +105,8 @@ def sec(govde: str, duzeltmeler: list, hedef: int) -> list:
             return True
         if imge_kaybi(d["eski"], d["yeni"]):
             return True
+        if "ses_ayari" in re.split(r"[,\s]+", k if isinstance(k := d.get("kaynak") or "", str) else ",".join(k)):
+            return True  # 202-203'te uygulanan iki ses ayarının ikisi de geri alındı
         if SECENEK.search(d.get("neden", "")) or d.get("hakem"):  # hakem: okuma_onerisi.py denemesi
             return True
         return any(j != i and z and z[0] < y[1] and y[0] < z[1] for j, z in enumerate(yerler))
@@ -106,6 +114,8 @@ def sec(govde: str, duzeltmeler: list, hedef: int) -> list:
     sorulan = {i for i in adaylar if zorunlu(i)}
     puan = {i: risk(duzeltmeler[i]) for i in adaylar}
     for i in sorted(set(adaylar) - sorulan, key=lambda i: (-puan[i], i)):
+        if yalniz_noktali_virgul(duzeltmeler[i]["eski"], duzeltmeler[i]["yeni"]):
+            continue
         if puan[i] >= HEP_SOR or len(sorulan) < hedef:
             sorulan.add(i)
     # Aynı değişikliğin bütün geçişleri birlikte sorulur ya da birlikte uygulanır.

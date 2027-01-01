@@ -393,6 +393,11 @@ def test_aileler_alt_madde_ek_ve_sablon():
     assert S.aileler("sadakat Ş düşmüş zarf", "SABLON") == {"SABLON sadakat Ş"}
 
 
+def test_bozuk_oneri_virgulle_kapanan_replik():
+    assert S.bozuk_oneri('"Gel." dedi Klein', '"Gel," dedi Klein')
+    assert S.bozuk_oneri('"Gel," dedi Klein', '"Gel." dedi Klein') is None
+
+
 def test_bozuk_oneri_noktali_virgulden_sonra_buyuk_harf():
     assert S.bozuk_oneri("uyanıyorum; sırtım ıslak", "uyanıyorum; Sırtım ıslak")
     assert S.bozuk_oneri("geliyor; birbiri", "geliyor. Birbiri") is None
