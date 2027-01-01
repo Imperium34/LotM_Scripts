@@ -255,7 +255,7 @@ donem_uyumu:
     minimum maksimum ekstra bonus süper okey random spontane empati sosyal
     global medya teknoloji profesyonel strateji taktik problem partner
     prosedür faktör orijinal kaliteli adrenalin sinyal proses imaj panik
-    tabanca standart kapasite espri klozet ekip ekib operasyon
+    tabanca standart kapasite espri klozet ekip ekib operasyon paranormal
   agiz:
     - kanka
     - falan
@@ -596,8 +596,10 @@ terim_kesme:
   iyelik_degil: [Efendi, Eski, Peni, Zırhlı, Beyefendi, Hanımefendi, Parti, Çizgi]
   # istisna: bu hazır ifadelerin içindeki terim çekimine dokunulmaz.
   #  - "sihir Ayini": bileşik adın -i'si, hâl eki değil (22).
+  #  - "Kontun Dönüşü": oyun adı, 伯爵归来 (189, 202).
   istisna:
     - "sihir Ayini"
+    - "Kontun Dönüşü"
   atla: [Ay, Ana, Haz, Şan, Kapı, Kusur, Ölüm, Karanlık, Kadı, Afet, Okur,
          Yazar, Aktar, Kotar, Galip, Fatih, Arif, Bilge, Solmaz, Adalet,
          Felaket, Yargı, MI9, Kehanet, İksir]

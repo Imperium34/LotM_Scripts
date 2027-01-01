@@ -70,7 +70,7 @@ KODLAR
   B13  sahne kesmesi tek satirlik "..." degil              (§2.3)
   B14  noktalama boslugu                                   (imla)
   B15  noktadan sonra kucuk harfle baslayan cumle          (imla)
-  K01  noktali virgul liste disinda                        (§2)
+  K01  virgulsuz iki cumle noktali virgulle bagli           (§2.0)
   K02  ceviri tikleri: kume ya da her gecis               (§2, §3, §5)
   K03  rakamla yazilmis kucuk sayi / para                  (§9)
   K04  devam paragrafi anlatiyla suruyor                   (§2.1)
@@ -81,6 +81,7 @@ KODLAR
   K13  yerel tekrar: bolumlere yayilmis bir kok kisa mesafede (§4.4)
   K14  ust uste ayni adla baslayan paragraflar (ritim)     (§5)
   K15  tik/ulac yogunlugu (hafifce, -ip, mekanik sayim)    (§5)
+  K16  siralama virgulu + yuklem virgulu, noktali virgul yok (§2.0)
 
 Sapka, nisbet -î ve ozel ad ekleri burada YOK: sapka.py ve ad eki lint'i
 onlari kapsiyor.
@@ -128,7 +129,7 @@ ACIKLAMA = {
     "B13": "sahne kesmesi",
     "B14": "noktalama boşluğu",
     "B15": "noktadan sonra küçük harf",
-    "K01": "noktalı virgül liste dışında",
+    "K01": "virgülsüz iki cümle noktalı virgülle bağlı",
     "K02": "çeviri tikleri",
     "K03": "rakamla yazılmış küçük sayı / para",
     "K04": "devam paragrafı anlatıyla sürüyor",
@@ -137,6 +138,7 @@ ACIKLAMA = {
     "K12": "bir cümlede üç 've'",
     "K13": "yerel tekrar (bölümlere yayılmış kök kısa mesafede)",
     "K14": "üst üste aynı adla başlayan paragraflar",
+    "K16": "virgül iki iş görüyor olabilir (noktalı virgül?)",
     "K15": "tik/ulaç yoğunluğu (hafifçe, -ıp, mekanik sayım)",
     "K06": "kod adı / Mertebe adı tırnak içinde",
 }
@@ -621,6 +623,14 @@ _ATIF_FIILI = re.compile(
 )
 
 
+_YUKLEM_VIRGUL = re.compile(
+    r"\b\w*(?:[dt][ıiuü](?:lar|ler)?|yor(?:du|lardı)?|m[ıiuü]şt[ıiuü]|[ae]cakt[ıi]|[ae]cekti|değil)(?=,),"
+)
+_SIRALAMA = re.compile(
+    r"\b\w[\w'’]+, (?:[\w'’]+ ){0,3}[\w'’]+(?:, (?:[\w'’]+ ){0,3}[\w'’]+)* ve [\w'’]+"
+)
+
+
 def paragraf_kurallari(p: Paragraf, dosya: str, kod_adlari) -> list:
     t = p.metin
     out = []
@@ -797,7 +807,8 @@ def paragraf_kurallari(p: Paragraf, dosya: str, kod_adlari) -> list:
             m.start(),
         )
 
-    # K01: noktali virgul, ayni cumlede ondan once virgul yoksa liste degil.
+    # K01: noktali virgul, ayni cumlede (once ya da sonra) hic virgul yoksa.
+    # Virgul varsa ';' buyuk ayrimi yapiyor olabilir (§2.0), dokunulmaz.
     for m in re.finditer(";", t):
         bas = max(
             t.rfind(". ", 0, m.start()),
@@ -805,13 +816,26 @@ def paragraf_kurallari(p: Paragraf, dosya: str, kod_adlari) -> list:
             t.rfind("! ", 0, m.start()),
             t.rfind('"', 0, m.start()),
         )
-        if "," not in t[bas + 1 : m.start()]:
+        son = re.search(r'[.!?"]', t[m.end() :])
+        bit = m.end() + son.start() if son else len(t)
+        if "," not in t[bas + 1 : bit]:
             ekle(
                 "K01",
                 BAK,
                 "iki bağımsız cümle noktalı virgülle bağlanmış olabilir",
                 m.start(),
             )
+
+    # K16: 'a, b ve c' siralamasi + cekimli yuklemden sonra virgul, ';' yok.
+    # Yalniz rapor: olasi eksik noktali virgul (§2.0).
+    for c in re.finditer(r"[^.!?…:]+", t):
+        s = c.group()
+        v = _YUKLEM_VIRGUL.search(s)
+        if ";" not in s and v and any(
+            not _YUKLEM_VIRGUL.match(s, m.start()) for m in _SIRALAMA.finditer(s)
+        ):
+            ekle("K16", BAK, "virgül iki iş görüyor olabilir; büyük ayrım noktalı virgül mü?",
+                 c.start() + v.end() - 1)
 
     # K03. Hesap ya da belge paragrafinda (en az uc rakamli sayi: bir kira
     # hesabi, bir ilan, bir makbuz) rakam cekirdegin kendi kuralidir

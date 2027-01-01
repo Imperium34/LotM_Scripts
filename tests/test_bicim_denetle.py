@@ -173,3 +173,15 @@ def test_k14_k15_ritim_ve_tekduzelik(tmp_path):
     # HATA degil, yayini durdurmamali
     assert "K14" not in _hatalar(tmp_path, govde)
     assert "K15" not in _hatalar(tmp_path, govde)
+
+
+# ------------------------------------------------ noktali virgul (K01, K16)
+
+def test_noktali_virgul_kurali(tmp_path):
+    def kod(govde):
+        return [k for k, _ in _bulgular(tmp_path, govde + "\n")[0] if k in ("K01", "K16")]
+    assert kod("Kapı açıldı; içeri biri girdi.") == ["K01"]
+    assert kod("Klein; mektubu bitirince bir kez okudu, kâğıdı katladı.") == []
+    assert kod("Ali, Veli ve Can geriledi; yüzleri soldu.") == []
+    assert kod("Ali, Veli ve Can geriledi, yüzleri soldu.") == ["K16"]
+    assert kod("Klein okudu, kâğıdı katladı.") == []
