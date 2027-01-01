@@ -90,9 +90,12 @@ ONCEKI_BOLUM_EKI = "onceki_bolum.txt"
 # Sablona tam defter (~250 KB) yerine bolume dusen girisler (yanki.bolum_defteri);
 # tam defter yeni giris onermeden once aranir ("echo (tam)").
 YANKI_SECIM = "yanki_bolum.md"
+# kaynak.md yalniz govdeyi tasir: Cince baslik ve sozlerinin gectigi yerler ayri dosyada.
+BASLIK_GIRDISI = "baslik.md"
 MANUEL_EKLER = {
     "system_core": "sabit_cekirdek.txt",
     "chapter_text": "kaynak.txt",
+    "title": "kaynak.txt",
     "term_dump": "terim_dokumu.txt",
     "reserved_index": "dizin_ve_ses_ozeti.txt",
     "schema": "dizin_ve_ses_ozeti.txt",
@@ -282,6 +285,7 @@ def girdiler(no: int, klasor: Path) -> list[tuple[str, Path, str]]:
     return [
         ("system_core", lotm.cekirdek_istem(), "oku"),
         ("chapter_text", klasor / "kaynak.md", "oku"),
+        ("title", klasor / BASLIK_GIRDISI, "oku"),
         ("term_dump", HAZIRLIK / f"Ch_{no}_terimler.md", "oku"),
         ("reserved_index", HAZIRLIK / "ayrilmis_dizin.md", "oku"),
         ("voicemaps: bu bölümün karakterleri, aşamaları ve girişleri (Klein.md + Side_Character_Maps.md'den)",
@@ -567,7 +571,7 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         return None, 1
 
     for e, y, kip in liste:
-        if kip == "oku" and y not in (kaynak, aday_yolu, klasor / YANKI_SECIM) and not y.is_file():
+        if kip == "oku" and y not in (kaynak, aday_yolu, klasor / YANKI_SECIM, klasor / BASLIK_GIRDISI) and not y.is_file():
             print(f"HATA: zorunlu girdi yok: <{e}> {y}")
             return None, 1
 
@@ -584,6 +588,12 @@ def _hazirla_ve_istem(no: int, klasor: Path, motor: str = "claude",
         return None, 1
     klasor.mkdir(parents=True, exist_ok=True)
     lotm.atomik_yaz(aday_yolu, adaylar)
+    try:
+        import baslik_yanki
+        lotm.atomik_yaz(klasor / BASLIK_GIRDISI, baslik_yanki.blok(no))
+    except (OSError, KeyError) as e:
+        print(f"HATA: başlığın yankıları hazırlanamadı ({e!r})")
+        return None, 1
     try:
         import yanki
         zh = "\n".join(s[4:] for s in metin.splitlines() if s.startswith("ZH: "))

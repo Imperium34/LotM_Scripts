@@ -109,7 +109,7 @@ def gorev_blogu(no: int) -> str:
         "gruplarıyla verilmiştir. Şablondaki ¶ numaraları bu gruplardır. Bölüm tek parça "
         "hâlinde gelir.\n\n"
         "Çıktı biçimi, bir betik tarafından okunacağı için kesindir:\n"
-        f"1. İlk satır: `## Bölüm {no}: <Türkçe başlık>` (başlık şablonda verildiyse aynen).\n"
+        f"1. İlk satır: `## Bölüm {no}: <Türkçe başlık>` (başlık şablonda verildiyse aynen; şablondaki **Başlık yankısı** sözleri gösterilen ¶'ta da geçer).\n"
         "2. Boş satır, ardından bitmiş Türkçe metin. Her paragraf boş satırla ayrılır. "
         "¶ işareti, Çince, İngilizce, açıklama, önsöz yok.\n"
         "3. En sonda tek bir `[DURUM NOTU]` bloğu (§11).\n\n"

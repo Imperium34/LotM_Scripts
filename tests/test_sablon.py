@@ -56,6 +56,8 @@ def _ortam_kur(tmp_path, monkeypatch, no=86):
     monkeypatch.setenv("LOTM_CEKIRDEK", str(cekirdek))
     monkeypatch.setenv("LOTM_YEDEK", str(yedek))
     monkeypatch.setattr(SB, "kaynak_metni", lambda n: "¶1\nZH: 你好\nEN: Hello")
+    import baslik_yanki
+    monkeypatch.setattr(baslik_yanki, "blok", lambda n: f"# {n}. bölümün başlığı\n\nÇince başlık: 你好\n")
     return {
         "kok": kok, "prompts": prompts, "sablonlar": sablonlar,
         "hazirlik": hazirlik, "once": once_r, "rapor": rapor, "yedek": yedek,
@@ -265,7 +267,8 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
 
     assert SB.main(["86", "--manuel"]) == 0
     klasor = d["rapor"] / "Ch_86-manuel"
-    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler", "yanki_adaylari.md", SB.YANKI_SECIM}
+    assert {y.name for y in klasor.iterdir()} == {"istem.md", "ekler", "yanki_adaylari.md", SB.YANKI_SECIM,
+                                                  SB.BASLIK_GIRDISI}
     ekler = {y.name: y.read_text(encoding="utf-8") for y in (klasor / "ekler").iterdir()}
     assert set(ekler) == {
         "kilavuzlar.txt", "sabit_cekirdek.txt", "kaynak.txt", "terim_dokumu.txt",
@@ -275,7 +278,8 @@ def test_manuel_web_girdilerini_ayri_eklere_yazar(tmp_path, monkeypatch):
     # Sablona bolume dusen Yanki girisleri okunur, tam defter yalniz aranir.
     assert "===== GİRDİ: yanki_bolum.md =====" in ekler["yanki_defteri.txt"]
     assert "===== GİRDİ: Echo_Notes.md =====" in ekler["yanki_defteri_tam.txt"]
-    assert ekler["kaynak.txt"] == f"===== GİRDİ: kaynak.md =====\n¶1\nZH: {cince}\nEN: A test\n"
+    assert ekler["kaynak.txt"].startswith(f"===== GİRDİ: kaynak.md =====\n¶1\nZH: {cince}\nEN: A test\n")
+    assert "===== GİRDİ: baslik.md =====\n# 86. bölümün başlığı\n\nÇince başlık: " in ekler["kaynak.txt"]
     assert "267 ¶1 (ZH)" in ekler["yanki_defteri.txt"]
     assert "===== GİRDİ: yanki_adaylari.md =====" in ekler["yanki_defteri.txt"]
     for yol in [*SB.beceri_dosyalari(), *(y for e, y, _ in SB.girdiler(86, klasor)

@@ -723,6 +723,8 @@ adim_bolum() {
   mavi "[9/9] Yanki Defteri: bu bolumun kurulum/odeme dizeleri ve sapma..."
   bolum_adimi python3 "$TOOLS/yanki.py" denetle --bolum "$no" ||
     kirmizi "  YANKI BULGUSU -- Donmus dizeyi ya da bolumu karsilastirin (Tools/Voice_Maps/Echo_Notes.md)"
+  # Yalniz rapor: basligin sozu metinde geciyorsa Turkce basligi onun yaninda gosterir.
+  python3 "$TOOLS/baslik_yanki.py" denetle --bolum "$no" || true
   return "$bolum_kodu"
 }
 
