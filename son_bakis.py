@@ -59,6 +59,9 @@ def kutuphane_kur(hedef: Path, son: int) -> Path:
         sayi = re.compile(r"(?<![\d#.])(\d{3,4})(?![\d.])")
         return "".join(b for b in re.split(bol, metin) if not any(son < int(x) < 1500 for x in sayi.findall(b)))
     (hedef / "kararlar.md").write_text(suz((araclar / "kararlar.md").read_text(encoding="utf-8"), r"(?m)^(?=- )"), encoding="utf-8")
+    kilit = araclar / "handoffs" / "30_kararlar.md"
+    if kilit.exists():
+        (hedef / "kilitli_kararlar.md").write_text(suz(kilit.read_text(encoding="utf-8"), r"(?m)^(?=- )"), encoding="utf-8")
     (hedef / "words.md").write_text(suz(S.KELIMELER.read_text(encoding="utf-8"), r"(?m)^(?=- )"), encoding="utf-8")
     (hedef / "Echo_Notes.md").write_text(suz((araclar / "Voice_Maps" / "Echo_Notes.md").read_text(encoding="utf-8"),
                                              r"(?m)^(?=### #)"), encoding="utf-8")
