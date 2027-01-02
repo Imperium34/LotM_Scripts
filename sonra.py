@@ -141,6 +141,8 @@ KOKU_CILA = os.environ.get("LOTM_KOKU_CILA", "1") not in ("", "0")  # onerilerin
 # Son bakis (son_bakis.py): yazilan degisiklikleri isaretten once bir kez daha okur. 201-203
 # denemesinde elle geri alinanlarin ~%60'ini buldu, iyi degisiklikleri de geri aldi: KAPALI.
 SON_BAKIS = os.environ.get("LOTM_SON_BAKIS", "0") not in ("", "0")
+# Incelemeyi modele isaretletir (isaretle.py); varsayilan acik, kapatmak: LOTM_ISARETLE=0.
+ISARETLE = os.environ.get("LOTM_ISARETLE", "1") not in ("", "0")
 # Sicil ayari (ses_ayari.py: donem tabani + gotik doruklar). Kendi kendini
 # kapilar: donem hedefin ustundeyse ve doruk butcesi harcanmissa sifir cagri,
 # 5_birlestir'e hicbir sey girmez. --ses-ayari-yok ya da LOTM_SES_AYARI=0 kapatir.
@@ -2871,6 +2873,14 @@ def bolum_isle(no: int, a, otomatik, motor_secimleri: dict, cift: bool, donem: b
                     son += "\n" + b.son_bakis(anlik)
                 except (RuntimeError, OSError, ValueError, KeyError) as e:
                     son += f"\nUYARI: son bakış yapılamadı, inceleme olduğu gibi kaldı ({e})"
+
+            if ISARETLE and otomatik and not a.kuru and not son.startswith("HATA:"):
+                try:
+                    import isaretle
+                    print("işaretleme: açık, model incelemeyi işaretliyor (LOTM_ISARETLE=0 kapatır)", flush=True)
+                    son += "\n\n" + isaretle.calistir(b.klasor / "5_inceleme.md", [no], False)
+                except (RuntimeError, OSError, ValueError, KeyError) as e:
+                    son += f"\nUYARI: işaretleme yapılamadı, inceleme olduğu gibi kaldı ({e})"
 
     # --- rapor
     ozet = b.zincir_ozeti()

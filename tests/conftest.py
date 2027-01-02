@@ -74,6 +74,8 @@ sys.path.insert(0, str(BETIKLER))
 # Testler gelistiricinin sectigi motor on ayarindan etkilenmesin.
 os.environ["LOTM_MOTOR_AYARI"] = str(BETIKLER / "tests" / "yok-motor.json")
 os.environ.pop("LOTM_ONAYAR", None)
+# Isaretleme hatta varsayilan acik; testler model cagirmasin.
+os.environ["LOTM_ISARETLE"] = "0"
 
 
 def inceleme_istegi(isleyici, yol, gorunum=None, **govde):

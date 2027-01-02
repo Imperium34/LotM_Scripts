@@ -224,7 +224,14 @@ def main(argv=None) -> int:
     lotm.atomik_yaz(hedef / "inceleme.md", metin)
     yeni = S.inceleme_oku(metin)
     print(f"{len(yeni)} madde, {sum(s['on'] for s in yeni)} ön işaretli -> {hedef / 'inceleme.md'}")
-    return 0
+    if not S.ISARETLE:
+        print("işaretleme: kapalı (LOTM_ISARETLE=0)")
+        return 0
+    import isaretle
+    print("işaretleme: açık, model incelemeyi işaretliyor (LOTM_ISARETLE=0 kapatır)", flush=True)
+    cikti = isaretle.calistir(hedef / "inceleme.md", sorted({s["bolum"] for s in yeni}), True, paralel=a.paralel)
+    print(cikti)
+    return int("HATA, işaretlenmedi" in cikti)
 
 
 def simdiki(s: dict, once: Path, secimler: list) -> str:

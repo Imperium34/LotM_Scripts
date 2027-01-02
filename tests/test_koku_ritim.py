@@ -43,3 +43,22 @@ def test_inceleme_ve_kullanici_isareti():
         (1, "yeni 1", False, False), (2, "Bir. İki.", True, False), (3, "yeni 3", False, False),
         (4, "Üç, dört.", True, True), (5, "yeni 5", True, True)]
     assert "«Bir, iki.»" in metin and "Bütün cümle: «Önce Üç, dört. sonra.»" in metin
+
+
+@pytest.mark.parametrize("acik", [True, False])
+def test_isaretleme_anahtari(tmp_path, monkeypatch, capsys, acik):
+    import isaretle
+    import okuma
+    kaynak = tmp_path / "x-kisa" / "inceleme.md"
+    kaynak.parent.mkdir()
+    kaynak.write_text("# x\n\n## 1. Karar bekleyenler (1)\n\n" + blok(1), encoding="utf-8")
+    (tmp_path / "0005.md").write_text("eski 1.", encoding="utf-8")
+    monkeypatch.setattr(okuma, "RAPOR", tmp_path)
+    monkeypatch.setattr(S, "BOLUMLER", tmp_path)
+    monkeypatch.setattr(S, "ISARETLE", acik)
+    monkeypatch.setattr(R, "oku", lambda *a, **k: {1: {"karar": "BIRAK", "once": "yeni 1", "yeni": "yeni 1", "not": "n"}})
+    cagri = []
+    monkeypatch.setattr(isaretle, "calistir", lambda yol, nolar, koku, **k: cagri.append((yol.parent.name, nolar, koku)) or "tamam")
+    assert R.main(["x-kisa"]) == 0
+    assert cagri == ([("x-ritim", [5], True)] if acik else [])
+    assert ("işaretleme: açık" in capsys.readouterr().out) is acik

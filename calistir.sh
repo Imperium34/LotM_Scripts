@@ -33,6 +33,9 @@
 #      ./calistir.sh durum [N]  hazırlık, çeviri ve inceleme durumu, sıradaki komut
 #                               numarasız kullanımda işlem bekleyen ilk bölüm
 #      ./calistir.sh kullanim  Claude Code, Codex ve Antigravity kotaları
+#      ./calistir.sh isaretle N | --okuma ETİKET [--kuru] [--motor MOTOR]
+#                             incelemeyi model önceden işaretler (isaretle.py; bölüme yazmaz);
+#                             sonra ve koku_ritim kendiliğinden çağırır, LOTM_ISARETLE=0 kapatır
 #      ./calistir.sh motor [AD]  motor ön ayarı (motorlar.ONAYARLAR), kayıt Tools/motor.json
 #      ./calistir.sh test [pytest seçenekleri]  testleri çalıştır
 #      ./calistir.sh kontrol  sadece numaralandirma dogrulamasi
@@ -977,6 +980,7 @@ case "$komut" in
   bildirim-dene) exec python3 -B "$TOOLS/bildirim.py" dene ;;
   hat) exec python3 -B "$TOOLS/hat.py" "$@" ;;  # bildirimini kendi gönderir (hangi adım durdu)
   incele) exec python3 "$TOOLS/inceleme_sunucu.py" "$@" ;;
+  isaretle) exec python3 "$TOOLS/isaretle.py" "$@" ;;
   sayi | kaynak) exec python3 "$TOOLS/${komut}_denetle.py" "$@" ;;
   yanki) exec python3 "$TOOLS/yanki.py" "$@" ;;
   ses-okuma) exec python3 "$TOOLS/ses_okuma.py" "$@" ;;
