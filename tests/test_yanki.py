@@ -240,6 +240,19 @@ def test_tuketiciler_kesin_bicimi_okur():
     assert Y.donmus_eksik(blok, "hiç") == ["pişman", "yakalan"]
 
 
+def test_bosluk_doldur_bolumun_sozunu_alir():
+    blok = ("### # · Kalkış\n\n- **Donmuş:**\n  - «bacaklarını...ayağa kalk» ← 站了起来\n"
+            "- **Donmuş notu:** «a...b»\n")
+    yeni, dolan = Y.bosluk_doldur(blok, "Leonard bacaklarını bir çırpıda geri çekip ayağa kalktı. Sustu.")
+    assert "  - «bacaklarını bir çırpıda geri çekip ayağa kalktı» ← 站了起来" in yeni
+    assert "«a...b»" in yeni and len(dolan) == 1
+    assert Y.donmus_eksik(yeni, "bacaklarını bir çırpıda geri çekip ayağa kalktı") == []
+    # Baska cumlede ya da iki ayri bicimde geciyorsa kalip kalir, arac reddeder.
+    assert Y.bosluk_doldur(blok, "Bacaklarını çekti. Sonra ayağa kalktı.") == (blok, [])
+    iki = "bacaklarını çekip ayağa kalktı. bacaklarını toplayıp ayağa kalktı."
+    assert Y.bosluk_doldur(blok, iki) == (blok, [])
+
+
 def test_kesinlestir_serbest_donmusu_cevirir():
     serbest = ("### # · Yeni\n`Birebir · orta · denetlenmedi`\n\n- **Kurulum:** 130 ¶4\n"
                "- **Donmuş:** \"yarım penilik bakır para\" ve \"madenî para\"\n- **Ödeme:** ileride\n")

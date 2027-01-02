@@ -257,6 +257,34 @@ def donmus_eksik(blok: str, bolum: str) -> list:
     return eksik
 
 
+def bosluk_doldur(blok: str, bolum: str) -> tuple:
+    """Donmuş satırındaki «a...b» / «a … b» kalıplarını bölümdeki sözle değiştirir.
+
+    Yeni giriş çeviriden önce, şablondan yazılır; boşluklu kalıp bu yüzden
+    yayımlanmış metinde harfi harfine bulunamaz (211, #512). Parçalar tek bir
+    yerde, aynı cümlede sırayla geçiyorsa oradaki metin alınır, yoksa kalıba
+    dokunulmaz. (blok, [(kalıp, metin)]) döndürür."""
+    m = re.search(r"^- \*\*Donmuş:\*\*(.*)((?:\n[ \t]+- .*)*)", blok, re.M)
+    if not m:
+        return blok, []
+    dolan = []
+
+    def doldur(d: re.Match) -> str:
+        parcalar = [x.strip().rstrip("-") for x in re.split(r"\s*(?:\.\.\.|…)\s*", d.group(1))]
+        if len(parcalar) < 2 or not all(parcalar):
+            return d.group(0)
+        desen_ = r"(?<!\w)" + r"[^.!?\n]*?".join(re.escape(x) for x in parcalar) + r"\w*"
+        bulunan = {x.group(0) for x in re.finditer(desen_, bolum)}
+        if len(bulunan) != 1:
+            return d.group(0)
+        metin = bulunan.pop()
+        dolan.append((d.group(1), metin))
+        return f"«{metin}»"
+
+    yeni = re.sub(r"«([^»]+)»", doldur, m.group(0))
+    return blok[:m.start()] + yeni + blok[m.end():], dolan
+
+
 def ekle(metin: str, giris: str) -> str:
     """Yeni girisi siradaki numarayla son girisin ardina, defter sonundaki
     eklerden ('## ...') once koy. Birlestirilen kayitlarin numaralari da dolu sayilir."""

@@ -82,6 +82,14 @@ def test_donmus():
     assert Y.donmus_eksik(blok, "ınci’nin IŞIĞI") == ["İnci'nin ışığı"]
 
 
+def test_taslagi_sil():
+    tam = "- **Av Köpekleri** — Hunting Dogs (猎狗); lakap _211_"
+    taslak = "- **Av Köpekleri** — Hunting Dogs; 211. bölümün şablonundan (Çincesi eklenmeli) _211_"
+    baska = taslak.replace("Av Köpekleri", "İz Sürücüler")
+    assert O.taslagi_sil("\n".join([tam, taslak, baska, ""]), tam, 211) == "\n".join([tam, baska, ""])
+    assert O.taslagi_sil(taslak, tam, 212) == taslak
+
+
 def test_metinde_mi():
     b = "Kardeşim, niye gidip kalemle, fincanla cin çağırmıyorsunuz?"
     assert O.metinde_mi("- **kalemle cin çağırma** — x (笔仙) _85_", b)

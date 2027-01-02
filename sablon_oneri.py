@@ -508,6 +508,16 @@ def basliga_ekle(metin: str, baslik: str, satir: str) -> str | None:
     return "\n".join(satirlar)
 
 
+def taslagi_sil(metin: str, satir: str, no: int) -> str:
+    """Tam satir eklenince ayni terimin 'Yerleştirilecek' taslagini kaldirir.
+
+    Terimi once sonra.py Cincesiz ekler, sonra sablon onerisi tam satiriyla
+    getirir; ikisi birlikte kalinca words.md'de ad iki kez durur."""
+    bas = f"- **{kalin(satir)}** — "
+    son = f"; {no}. bölümün şablonundan (Çincesi eklenmeli) _{no}_"
+    return "\n".join(s for s in metin.split("\n") if not (s.startswith(bas) and s.endswith(son)))
+
+
 def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
     yol = klasor / "oneriler.md"
     if not yol.exists():
@@ -560,7 +570,7 @@ def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
                 sorunlar.append(f"K{m['k']}: words.md'de '{m['kural']}' başlığı yok")
                 say["uygulanamadı"] += 1
                 continue
-            kelimeler = yeni
+            kelimeler = taslagi_sil(yeni, m["yeni"], no)
             say["eklendi"] += 1
         elif m["sinif"] == "DEGISTIR":
             n = kelimeler.split("\n").count(m["eski"])
@@ -576,13 +586,16 @@ def kararlar(no: int, klasor: Path, *, kuru: bool = False) -> int:
             kuyruk = kuyruga_ekle(kuyruk, m["kural"], no, m["yeni"])
             say["harita"] += 1
         elif m["sinif"] == "YANKI":
-            eksik = Y.donmus_eksik(m["yeni"], bolum)
+            giris, dolan = Y.bosluk_doldur(m["yeni"], bolum)
+            for kalip, metin in dolan:
+                print(f"  K{m['k']}: Donmuş «{kalip}» → «{metin}» ({no}. bölümün metni)")
+            eksik = Y.donmus_eksik(giris, bolum)
             if eksik:
                 sorunlar.append(f"K{m['k']} ({m['kural']}) — Yayımlanmış {no}. bölümde Donmuş eşleşmesi yok. "
                                 + ", ".join(f"'{e}'" for e in eksik) + " (✓'yi düzeltin)")
                 say["uygulanamadı"] += 1
                 continue
-            yanki = Y.ekle(yanki, Y.kesinlestir(m["yeni"]))
+            yanki = Y.ekle(yanki, Y.kesinlestir(giris))
             say["yankı"] += 1
         yapilan[kimlik(m)] = f"K{m['k']} {m['sinif']} {m['kural']}"
 
