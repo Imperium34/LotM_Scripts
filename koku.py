@@ -8,6 +8,7 @@ Kullanıcının koruduğu yerler (Tools/koku_koru.tsv + eski koku incelemelerind
 İstem: Tools/Prompts/lotm_ceviri_kokusu.md. Deneme: Reports/ceviri_kokusu/motor_denemesi/.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -86,7 +87,7 @@ def sonuclandir(bulgular: list, bolum_metni: str) -> tuple:
 
 
 def ayristir(cikti: str, bolum_metni: str, no: int, motor: str | None = None) -> tuple:
-    """(bulgular, [], bilgi): okuma.okuma_ayristir ile aynı biçim."""
+    """(bulgular, [], bilgi): okuma.okuma_ayristir ile aynı biçim. LOTM_KOKU_HAFIF=1: yalnız P3."""
     import okuma
     import sonra as S
     bloklar = S.tr_bloklari(bolum_metni)
@@ -99,6 +100,9 @@ def ayristir(cikti: str, bolum_metni: str, no: int, motor: str | None = None) ->
             sebep = "öneri metni değiştirmiyor" if eski == yeni else f"metinde {n} kez geçti"
             bilgi.append({"bolum": no, "p": p,
                           "not": f"koku alınmadı ({sebep}): «{eski[:80]}» → «{yeni[:80]}»"})
+            continue
+        if os.environ.get("LOTM_KOKU_HAFIF") == "1" and m["p"] != "3":
+            bilgi.append({"bolum": no, "p": p, "not": f"hafif tarama, sorulmadı (P{m['p']}): «{eski}»"})
             continue
         if korunuyor(eski, yeni, koru):
             bilgi.append({"bolum": no, "p": p, "not": f"KORU (kullanıcının koruduğu yere dokunuyor): «{eski}» (öneri: «{yeni}»)"})

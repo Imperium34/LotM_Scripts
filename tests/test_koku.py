@@ -183,3 +183,12 @@ def test_cila_basarisizsa_ham_oneriler_kullanilir(tmp_path, monkeypatch):
                         zincir_yeniden=False, motor=[], model=None, sure=30, ic_paralel=4)
     assert S.bolum_isle(99, a, list(S.MODEL_ADIMLARI) + ["koku"], {}, cift=False, donem=False, koku_acik=True)[0] == 0
     assert sira == [tmp_path / "1d_koku_cikti.md"]
+
+
+def test_hafif_tarama_yalniz_p3(monkeypatch):
+    cikti = CIKTI.split("✗ Dunn")[0] + "✗ Klein kapıyı açtı.\n✓ Klein kapıyı araladı.\nG: duraksatıyor\nP: 2\n"
+    assert len(koku.ayristir(cikti, BOLUM, 7)[0]) == 2
+    monkeypatch.setenv("LOTM_KOKU_HAFIF", "1")
+    bulgular, _, bilgi = koku.ayristir(cikti, BOLUM, 7)
+    assert [d["puan"] for d in bulgular] == [3]
+    assert "hafif tarama" in bilgi[0]["not"]

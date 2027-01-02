@@ -1146,6 +1146,8 @@ def main(argv=None) -> int:
                     help="Cince gerceklik kontrolunu atla (LOTM_ZH_KONTROL=0 ayni)")
     ap.add_argument("--koku", action="store_true",
                     help="olagan okuma yerine ceviri kokusu okumasi (koku.py); etiket koku-<aralik>")
+    ap.add_argument("--hafif", action="store_true",
+                    help="--koku ile: yalniz guclu (P3) bulgular Cince denetimine ve incelemeye girer")
     ap.add_argument("--cift-okuma", action="store_true",
                     help="okumayi ikinci bir motorla da (varsayilan codex) ayri calistir")
     ap.add_argument("--kesin-yok", action="store_true",
@@ -1173,6 +1175,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     global KOKU
     KOKU = a.koku
+    if a.hafif:
+        if not a.koku:
+            ap.error("--hafif yalniz --koku ile")
+        os.environ["LOTM_KOKU_HAFIF"] = "1"  # paralel bolumlere de gecer
     if a.koku and a.cift_okuma:
         ap.error("--koku tek okuyucuyla calisir")
     if a.kuru and a.bastan:
