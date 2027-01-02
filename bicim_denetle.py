@@ -232,6 +232,8 @@ def tirnak_haritasi(paragraflar, dosya) -> list:
         yeniden acistir, kapanis degil.
       - baslamiyorsa ya kapanis tirnagi unutulmustur ya da devam
         paragrafinin acilis tirnagi. Ikisi de HATA.
+      - arada yalniz "..." satiri varsa ve ondan sonraki paragraf tirnakla
+        basliyorsa ayni alinti suruyordur (210'un defteri): bulgu yoktur.
 
     COZULEMEYEN: kapanis tirnagi unutulmus bir repligin ardindan BASKA bir
     konusmacinin tirnakla baslayan repligi gelirse yapi gecerli bir devam
@@ -242,8 +244,18 @@ def tirnak_haritasi(paragraflar, dosya) -> list:
     bulgular = []
     acik = False
     onceki = None
-    for p in paragraflar:
+    for sira, p in enumerate(paragraflar):
         t = p.metin
+        if (
+            acik
+            and t.strip() == "..."
+            and sira + 1 < len(paragraflar)
+            and paragraflar[sira + 1].metin.startswith('"')
+        ):
+            # Alintinin icindeki atlama satiri: replik acik kalir, sonraki
+            # paragraf onu tirnakla surdurur.
+            p.ic = [True] * len(t)
+            continue
         ic = [False] * len(t)
         i0 = 0
         if acik:
@@ -297,8 +309,6 @@ def tirnak_haritasi(paragraflar, dosya) -> list:
         p.ic = ic
         acik = durum
         onceki = p
-        if acik and t.strip() == "...":
-            acik = False
     if acik and onceki is not None:
         bulgular.append(
             Bulgu(

@@ -35,6 +35,16 @@ def test_kapanmamis_replik_hata(tmp_path):
     assert "B01" in _hatalar(tmp_path, govde)
 
 
+def test_atlama_satiri_acik_repligi_bolmez(tmp_path):
+    govde = '"Birinci parça.\n\n...\n\n"İkinci parça.\n\n"Son parça."\n\nAnlatı.\n'
+    assert "B01" not in _hatalar(tmp_path, govde)
+
+
+def test_atlama_satirindan_sonra_anlati_hata(tmp_path):
+    govde = '"Kapanmadı.\n\n...\n\nAnlatı devam etti.\n'
+    assert "B01" in _hatalar(tmp_path, govde)
+
+
 def test_bolum_acik_replikle_bitiyor(tmp_path):
     kodlar, bulgular = _bulgular(tmp_path, 'Klein konuştu.\n\n"Açık kaldı.\n')
     assert any(b.kod == "B01" and "bitiyor" in b.mesaj for b in bulgular)
